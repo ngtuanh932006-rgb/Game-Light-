@@ -1,0 +1,12 @@
+{
+    "stats": {
+        "Empathy": 0,
+        "Professionalism": -10,
+        "Trust": -15,
+        "Outcome": -20
+    },
+    "current_state": "ending",
+    "current_day": 4,
+    "dialogue_index": 3,
+    "ending_type": "bad"
+}

@@ -1,0 +1,166 @@
+{
+  "scene": "story",
+  "day": 1,
+  "line": 0,
+  "stats": {
+    "Empathy": 0,
+    "Professionalism": 0,
+    "Trust": 0,
+    "Outcome": 0
+  },
+  "history": [],
+  "choice_taken": {},
+  "room": "office",
+  "lines": [
+    {
+      "speaker": "Minh",
+      "text": "Vậy là hôm nay mình chính thức bắt đầu công việc đầu tiên.",
+      "mood": "normal"
+    },
+    {
+      "speaker": "Minh",
+      "text": "Mình đã chuẩn bị cho ngày này khá lâu. Hy vọng mọi thứ sẽ thuận lợi.",
+      "mood": "normal"
+    },
+    {
+      "speaker": "Thanh",
+      "text": "Chào buổi sáng, em có phải là Minh, nhân viên mới của phòng dự án đúng không?",
+      "mood": "happy"
+    },
+    {
+      "speaker": "Minh",
+      "text": "Vâng, là em. Chị là ai vậy ạ?",
+      "mood": "normal"
+    },
+    {
+      "speaker": "Thanh",
+      "text": "Chào mừng em đã đến với Rebound Corporation. Chị là nhân viên phụ trách nhân sự của công ty.",
+      "mood": "normal"
+    },
+    {
+      "speaker": "Thanh",
+      "text": "Chị có nghe nhiều tin đồn rằng em là nhân viên rất giỏi và được anh Tuấn tuyển về, đúng không?",
+      "mood": "normal"
+    },
+    {
+      "speaker": "Minh",
+      "text": "Dạ đúng là em đây ạ. Nhưng trước tiên, cho em hỏi một số thứ về công ty được không ạ?",
+      "mood": "normal"
+    },
+    {
+      "speaker": "Minh",
+      "text": "Các chỉ tiêu đánh giá của công ty đối với nhân viên gồm những gì ạ?",
+      "mood": "normal"
+    },
+    {
+      "speaker": "Thanh",
+      "text": "Ở đây, chúng tôi không chỉ đánh giá nhân viên dựa trên kết quả công việc.",
+      "mood": "normal"
+    },
+    {
+      "speaker": "Thanh",
+      "text": "Khả năng giao tiếp, hợp tác và xử lý tình huống cũng rất quan trọng.",
+      "mood": "normal"
+    },
+    {
+      "speaker": "Thanh",
+      "text": "Em sẽ có một tuần thử việc ở đây. Nếu có mọi thắc mắc thì cứ hỏi chị nhé.",
+      "mood": "normal"
+    },
+    {
+      "speaker": "Minh",
+      "text": "Dạ, em cảm ơn chị.",
+      "mood": "normal"
+    },
+    {
+      "speaker": "SYSTEM",
+      "text": "Minh gật đầu, đi thang máy lên lầu 2 và tiến đến nơi làm việc của mình.",
+      "mood": "normal"
+    },
+    {
+      "speaker": "Thiên",
+      "text": "Chào cậu, cậu là Minh phải không? Tôi là Thiên, người vào đây khoảng 1–2 tháng trước.",
+      "mood": "normal"
+    },
+    {
+      "speaker": "Thiên",
+      "text": "Nghe bảo cậu là một người rất giỏi, được anh Tuấn tuyển về.",
+      "mood": "normal"
+    },
+    {
+      "speaker": "Minh",
+      "text": "Đúng, là tôi đây. Cậu có thấy anh Tuấn ở đâu không?",
+      "mood": "normal"
+    },
+    {
+      "speaker": "Thiên",
+      "text": "Anh Tuấn ở ngay phòng đối diện.",
+      "mood": "normal"
+    },
+    {
+      "speaker": "Thiên",
+      "text": "Cậu hãy cố gắng nghe lời anh Tuấn, vì nếu không thì sẽ có một điều tệ xảy ra như người trước.",
+      "mood": "normal"
+    },
+    {
+      "speaker": "Minh",
+      "text": "Cảm ơn cậu. Tôi sẽ chú ý.",
+      "mood": "normal"
+    },
+    {
+      "speaker": "Minh",
+      "text": "(Anh Tuấn liệu là người như thế nào mà Thiên lại sợ đến thế? Không lẽ anh ấy có quyền lớn đến mức có thể đuổi việc người khác?)",
+      "mood": "normal"
+    },
+    {
+      "speaker": "Tuấn",
+      "text": "Cậu hãy vào đi.",
+      "mood": "normal"
+    },
+    {
+      "speaker": "Tuấn",
+      "text": "Chào Minh. Tôi là Tuấn, trưởng nhóm dự án.",
+      "mood": "normal"
+    },
+    {
+      "speaker": "Minh",
+      "text": "Dạ, em chào anh.",
+      "mood": "normal"
+    },
+    {
+      "speaker": "Tuấn",
+      "text": "Ở đây, chúng ta làm việc theo nhóm. Có vấn đề thì phải trao đổi, có sai sót thì phải báo cáo.",
+      "mood": "normal"
+    },
+    {
+      "speaker": "Tuấn",
+      "text": "Đừng ngại đặt câu hỏi. Không ai có thể biết hết mọi thứ ngay từ đầu.",
+      "mood": "normal"
+    },
+    {
+      "speaker": "SYSTEM",
+      "text": "Tuấn dẫn Minh ra ngoài và giới thiệu các thành viên trong nhóm.",
+      "mood": "normal"
+    },
+    {
+      "speaker": "Lan",
+      "text": "Chào Minh! Mình giỏi về mảng giao tiếp với người khác nên có gì chưa rõ thì cứ hỏi mình nhé.",
+      "mood": "happy"
+    },
+    {
+      "speaker": "Thiên",
+      "text": "Chào bạn! Mình chuyên về quản lý mảng máy tính nên có gì thắc mắc thì cứ hỏi mình nhé.",
+      "mood": "normal"
+    },
+    {
+      "speaker": "Minh",
+      "text": "Cảm ơn mọi người nhiều!",
+      "mood": "normal"
+    },
+    {
+      "speaker": "Minh",
+      "text": "(Môi trường làm việc và các bạn nhân viên khác có vẻ thân thiện. Mình có vẻ sẽ thích nghi được với môi trường này.)",
+      "mood": "normal"
+    }
+  ]
+}
