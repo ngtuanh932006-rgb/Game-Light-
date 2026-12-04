@@ -8,6 +8,8 @@ pygame.init()
 W, H = 480, 270                 # low-res story canvas for crisp pixel art
 SCALE = 3
 SCREEN_W, SCREEN_H = W*SCALE, H*SCALE
+ENTER_KEYS = (pygame.K_RETURN, pygame.K_KP_ENTER)
+CONFIRM_KEYS = ENTER_KEYS + (pygame.K_SPACE,)
 screen = pygame.display.set_mode((SCREEN_W, SCREEN_H))
 pygame.display.set_caption('THE CONSEQUENCE')
 canvas = pygame.Surface((W, H))
@@ -964,17 +966,10 @@ def draw_menu():
 
 def draw_story():
     draw_office_background(canvas, state.get('room','office'))
-    # sprites: speaker at left foreground; other characters faintly represented by office decor
     line=state['lines'][state['line']] if state.get('lines') else {'speaker':'','text':''}
     speaker=line.get('speaker','')
     if speaker in CHAR_COLORS: draw_character(canvas,speaker,62,116,line.get('mood','normal'))
-    # dialogue box
-    pygame.draw.rect(canvas,(13,19,31),(8,188,464,74)); pygame.draw.rect(canvas,BORDER,(8,188,464,74),1)
-    pygame.draw.rect(canvas,(29,42,64),(18,194,90,17)); pygame.draw.rect(canvas,BORDER,(18,194,90,17),1)
-    canvas.blit(SMALL.render(speaker.upper(),True,WHITE),(23,198))
-    draw_text(canvas,line.get('text',''),20,217,FONT,WHITE,440,2)
-    # HUD is rendered once at native screen resolution in draw_hires_dialogue().
-    # Do not draw a second low-resolution copy here: it causes doubled text.
+    # Dialogue and speaker text are rendered at native resolution in draw_hires_dialogue().
 
 # ---------------------- FREE-ROAM / NPC INTERACTION ----------------------
 NPC_POSITIONS = {
@@ -1044,14 +1039,7 @@ def move_player(keys, dt):
 def draw_choice():
     draw_office_background(canvas)
     draw_character(canvas,'Minh',62,116,'normal')
-    pygame.draw.rect(canvas,(13,19,31),(8,188,464,74)); pygame.draw.rect(canvas,BORDER,(8,188,464,74),1)
-    draw_text(canvas,state['prompt'],18,194,FONT,WHITE,440)
-    for i,opt in enumerate(state['options']):
-        rect=(18,218+i*14,444,12)
-        pygame.draw.rect(canvas,(45,61,87) if i==state['choice_cursor'] else (27,39,58),rect)
-        label=opt[0]
-        canvas.blit(SMALL.render(('▶ ' if i==state['choice_cursor'] else '  ')+label,True,WHITE),(22,220+i*14))
-    # Choice HUD/help is drawn at native resolution in draw_hires_dialogue().
+    # Choice text and controls are rendered at native resolution in draw_hires_dialogue().
 
 def authentication_controls():
     return {
@@ -1519,7 +1507,7 @@ while True:
         if event.type==pygame.QUIT: pygame.quit(); sys.exit()
         if event.type==pygame.KEYDOWN:
             if state['scene']=='login':
-                if event.key==pygame.K_RETURN:
+                if event.key in ENTER_KEYS:
                     auth_message = submit_authentication()
                 elif event.key==pygame.K_TAB:
                     fields = ['username', 'password']
@@ -1540,7 +1528,7 @@ while True:
             elif state['scene']=='menu':
                 if event.key in (pygame.K_UP,pygame.K_w): state['menu_selection']=(state['menu_selection']-1)%4
                 elif event.key in (pygame.K_DOWN,pygame.K_s): state['menu_selection']=(state['menu_selection']+1)%4
-                elif event.key in (pygame.K_RETURN,pygame.K_SPACE):
+                elif event.key in CONFIRM_KEYS:
                     sel=state['menu_selection']
                     if sel==0: start_new()
                     elif sel==1: continue_story()
@@ -1556,7 +1544,7 @@ while True:
                     state['settings']['fullscreen'] = not state['settings']['fullscreen']
                     save_settings_and_apply()
             elif state['scene']=='story':
-                if event.key in (pygame.K_SPACE,pygame.K_RETURN): advance()
+                if event.key in CONFIRM_KEYS: advance()
                 elif event.key==pygame.K_ESCAPE: state['scene']='menu'
                 elif event.key==pygame.K_F5: save_game()
                 elif event.key==pygame.K_f: start_exploration()
@@ -1573,10 +1561,10 @@ while True:
             elif state['scene']=='choice':
                 if event.key in (pygame.K_UP,pygame.K_w): state['choice_cursor']=(state['choice_cursor']-1)%len(state['options'])
                 elif event.key in (pygame.K_DOWN,pygame.K_s): state['choice_cursor']=(state['choice_cursor']+1)%len(state['options'])
-                elif event.key in (pygame.K_RETURN,pygame.K_KP_ENTER,pygame.K_SPACE): select_choice(state['choice_cursor'])
+                elif event.key in CONFIRM_KEYS: select_choice(state['choice_cursor'])
                 elif event.key==pygame.K_ESCAPE: state['scene']='menu'
             elif state['scene']=='ending':
-                if event.key in (pygame.K_RETURN,pygame.K_SPACE,pygame.K_ESCAPE): state['scene']='menu'
+                if event.key in CONFIRM_KEYS + (pygame.K_ESCAPE,): state['scene']='menu'
         if event.type==pygame.TEXTINPUT and state['scene']=='login':
             if auth_active_field == 'username' and len(auth_username) < 24:
                 auth_username += event.text[:24 - len(auth_username)]
