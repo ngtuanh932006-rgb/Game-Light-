@@ -95,7 +95,7 @@ SAVE_SLOT_FILES = tuple(
 )
 SAVE_STATE_KEYS = (
     'day', 'stats', 'history', 'choice_taken', 'scene', 'lines', 'line',
-    'pending_choice', 'fired_overload', 'ending_key', 'ending_name',
+    'pending_choice', 'ending_key', 'ending_name',
     'prompt', 'options', 'choice_cursor', 'room', 'player_pos',
     'nearby_npc', 'npc_message',
 )
@@ -224,6 +224,8 @@ state = {
     'save_slot_selected': 0,
     'save_confirm_selection': 0,
     'save_confirm_overwrite': False,
+    'quit_return_scene': 'story',
+    'quit_confirm_selection': 1,
     'save_slots': [],
     'save_message': '',
 }
@@ -707,7 +709,6 @@ def day4_branch(letter):
     delta = next(o[2] for o in state['options'] if o[1] == letter)
     apply_stats(delta)
     if letter == 'A':
-        state['fired_overload'] = True
         lines = [
             make_line('Minh', 'Em không thể làm được đâu anh. Em đã có quá nhiều việc rồi. Anh giao thêm như vậy thì em biết làm sao được?', 'angry'),
             make_line('Tuấn', 'Em đang nói chuyện với anh bằng thái độ gì vậy?', 'angry'),
@@ -717,7 +718,7 @@ def day4_branch(letter):
             make_line('Tuấn', 'Nếu em có vấn đề về khối lượng công việc thì hãy trao đổi với anh. Đừng biến việc trao đổi thành một lời phàn nàn.'),
             make_line('SYSTEM', 'Tuấn đặt tập tài liệu xuống bàn và yêu cầu Minh quay lại làm việc.'),
             make_line('Minh', '(Mình chỉ muốn bảo vệ thời gian của bản thân, nhưng có lẽ cách mình nói khiến anh ấy cảm thấy mình đang chống đối.)'),
-            make_line('SYSTEM', 'Kết quả xấu nhất: Minh bị quá tải, kết quả không được như mong đợi và Tuấn quyết định cho Minh thôi việc thực tập.')
+            make_line('SYSTEM', 'Tuấn yêu cầu Minh cải thiện cách trao đổi. Kết quả tuần thử việc sẽ được đánh giá vào ngày mai.')
         ]
     elif letter == 'B':
         lines = [
@@ -773,26 +774,28 @@ def day4_branch(letter):
     add_lines(lines, 4)
 
 
+def classify_ending(stats):
+    if stats['Trust'] <= -25 or stats['Outcome'] <= -25:
+        return 'lost'
+    if (stats['Professionalism'] >= 20 and stats['Trust'] >= 20 and
+            stats['Outcome'] >= 15 and stats['Empathy'] >= 10):
+        return 'ideal'
+    return 'ordinary'
+
+
 def ending():
-    stats = state['stats']
-    if state.get('fired_overload') or stats['Trust'] <= -25 or stats['Outcome'] <= -25:
-        key = 'lost'
-    elif (stats['Professionalism'] >= 20 and stats['Trust'] >= 20 and
-          stats['Outcome'] >= 15 and stats['Empathy'] >= 10):
-        key = 'ideal'
-    else:
-        key = 'ordinary'
+    key = classify_ending(state['stats'])
 
     state['ending_key'] = key
     state['ending_name'] = {
-        'ideal': 'THE IDEAL EMPLOYEE',
-        'ordinary': 'THE ORDINARY EMPLOYEE',
-        'lost': 'LOST TRUST'
+        'ideal': 'GOOD ENDING - THE IDEAL EMPLOYEE',
+        'ordinary': 'NORMAL ENDING - THE ORDINARY EMPLOYEE',
+        'lost': 'BAD ENDING - LOST TRUST'
     }[key]
 
     if key == 'ideal':
         lines = [
-            make_line('SYSTEM', 'ENDING 1 – THE IDEAL EMPLOYEE. Kết thúc tốt – Nhân viên lý tưởng.'),
+            make_line('SYSTEM', 'GOOD ENDING – THE IDEAL EMPLOYEE. Kết thúc tốt – Nhân viên lý tưởng.'),
             make_line('SYSTEM', '6:00 PM – Thứ Năm. Minh chuẩn bị rời khỏi công ty thì Tuấn bất ngờ gọi lại.'),
             make_line('Tuấn', 'Minh, đợi một chút.'),
             make_line('Minh', 'Dạ, có chuyện gì vậy anh?'),
@@ -805,7 +808,7 @@ def ending():
         ]
     elif key == 'ordinary':
         lines = [
-            make_line('SYSTEM', 'ENDING 2 – THE ORDINARY EMPLOYEE. Kết thúc bình thường – Nhân viên bình thường.'),
+            make_line('SYSTEM', 'NORMAL ENDING – THE ORDINARY EMPLOYEE. Kết thúc bình thường – Nhân viên bình thường.'),
             make_line('SYSTEM', '6:00 PM – Thứ Năm. Minh chuẩn bị ra về. Khi đi ngang qua phòng làm việc, Tuấn gọi cậu lại.'),
             make_line('Tuấn', 'Minh, tuần thử việc của em sắp kết thúc rồi. Anh đã xem qua kết quả công việc của em trong những ngày vừa qua.'),
             make_line('Minh', 'Dạ, kết quả thế nào vậy anh?'),
@@ -819,7 +822,7 @@ def ending():
         ]
     else:
         lines = [
-            make_line('SYSTEM', 'ENDING 3 – LOST TRUST. Kết thúc xấu – Mất lòng tin.'),
+            make_line('SYSTEM', 'BAD ENDING – LOST TRUST. Kết thúc xấu – Mất lòng tin.'),
             make_line('SYSTEM', '5:45 PM – Thứ Năm. Minh vừa hoàn thành công việc thì nhận được tin nhắn từ Tuấn yêu cầu vào phòng.'),
             make_line('Tuấn', 'Minh, ngồi xuống đi. Anh có chuyện cần trao đổi với em.'),
             make_line('Minh', 'Dạ, có chuyện gì vậy anh?'),
@@ -839,7 +842,7 @@ def ending():
 
 # ---------------------- STORY FLOW ----------------------
 def start_new():
-    state['stats']={'Empathy':0,'Professionalism':0,'Trust':0,'Outcome':0}; state['history']=[]; state['choice_taken']={}; state.pop('fired_overload',None); day1()
+    state['stats']={'Empathy':0,'Professionalism':0,'Trust':0,'Outcome':0}; state['history']=[]; state['choice_taken']={}; day1()
 
 def validate_save_data(saved):
     if not isinstance(saved, dict):
@@ -1043,9 +1046,7 @@ def select_choice(index):
     state['choice_taken'][str(state['day'])]=letter
     if state['day']==2: day2_branch(letter)
     elif state['day']==3: day3_branch(letter)
-    elif state['day']==4:
-        if letter=='A': state['fired_overload']=True
-        day4_branch(letter)
+    elif state['day']==4: day4_branch(letter)
 
 # ---------------------- UI HELPERS ----------------------
 def text_wrap(txt, font, maxw):
@@ -1368,7 +1369,7 @@ def draw_hires_exploration():
             28, 205, 424, 5.8, WHITE, scale_x, scale_y, font_scale,
         )
         draw_native_text(
-            'Nhấn E hoặc ESC để đóng',
+            'Nhấn E để đóng',
             28, 244, 5.2, MUTED, scale_x, scale_y, font_scale,
         )
 
@@ -1413,6 +1414,26 @@ def save_confirmation_controls():
         'accept': pygame.Rect(105, 157, 120, 29),
         'cancel': pygame.Rect(255, 157, 120, 29),
     }
+
+
+def quit_confirmation_controls():
+    return {
+        'accept': pygame.Rect(105, 151, 120, 31),
+        'cancel': pygame.Rect(255, 151, 120, 31),
+    }
+
+
+def request_quit_confirmation():
+    state['quit_return_scene'] = state['scene']
+    state['quit_confirm_selection'] = 1
+    state['scene'] = 'quit_confirm'
+
+
+def resolve_quit_confirmation(accept):
+    if accept:
+        state['scene'] = 'menu'
+    else:
+        state['scene'] = state['quit_return_scene']
 
 
 def draw_hires_save_slots():
@@ -1518,6 +1539,46 @@ def draw_hires_save_confirmation():
     draw_native_text(
         'UP/DOWN: chọn   •   ENTER: xác nhận   •   ESC: hủy',
         48, 220, 4.8, MUTED, scale_x, scale_y, font_scale,
+    )
+
+
+def draw_hires_quit_confirmation():
+    scale_x = SCREEN_W / W
+    scale_y = SCREEN_H / H
+    font_scale = min(scale_x, scale_y)
+    overlay = pygame.Surface(screen.get_size(), pygame.SRCALPHA)
+    overlay.fill((0, 0, 0, 155))
+    screen.blit(overlay, (0, 0))
+
+    panel_logical = pygame.Rect(38, 70, 404, 128)
+    panel = native_rect(panel_logical, scale_x, scale_y)
+    pygame.draw.rect(screen, (13, 19, 31), panel)
+    pygame.draw.rect(screen, BORDER, panel, max(2, round(1.5 * font_scale)))
+    draw_native_text(
+        'XÁC NHẬN THOÁT', W // 2, 91, 9, WHITE,
+        scale_x, scale_y, font_scale, bold=True, centered=True,
+    )
+    draw_native_wrapped_text(
+        'Bạn chưa lưu game, chắc chắn muốn thoát ?',
+        62, 111, 356, 7, WHITE, scale_x, scale_y, font_scale,
+    )
+
+    controls = quit_confirmation_controls()
+    for selection, (key, label) in enumerate((('accept', 'Đồng ý'), ('cancel', 'Huỷ'))):
+        logical_rect = controls[key]
+        draw_native_button(logical_rect, label, scale_x, scale_y, font_scale)
+        if selection == state['quit_confirm_selection']:
+            pygame.draw.rect(
+                screen,
+                GOLD,
+                native_rect(logical_rect, scale_x, scale_y),
+                max(2, round(font_scale)),
+                border_radius=max(4, round(5 * font_scale)),
+            )
+    draw_native_text(
+        '←/→: chọn   •   ENTER: xác nhận   •   ESC: Huỷ',
+        W // 2, 190, 4.8, MUTED, scale_x, scale_y, font_scale,
+        centered=True,
     )
 
 
@@ -1782,7 +1843,7 @@ def draw_hires_dialogue():
             y += line_step
 
         draw_native_text(
-            'SPACE / ENTER: tiếp tục (nhấn lại để hiện hết)   •   F: khám phá   •   ESC: menu   •   F5: lưu',
+            'SPACE / ENTER: tiếp tục (nhấn lại để hiện hết)   •   F: khám phá   •   ESC: xác nhận thoát   •   F5: lưu',
             16, panel_logical.bottom - 13, 5.2, MUTED,
             scale_x, scale_y, font_scale,
         )
@@ -1825,7 +1886,7 @@ def draw_hires_dialogue():
             )
 
         draw_native_text(
-            'UP/DOWN: chọn   •   ENTER: xác nhận   •   F5: lưu   •   ESC: menu',
+            'UP/DOWN: chọn   •   ENTER: xác nhận   •   F5: lưu   •   ESC: xác nhận thoát',
             16, panel_logical.bottom - 13, 5.2, MUTED,
             scale_x, scale_y, font_scale,
         )
@@ -1875,13 +1936,15 @@ while True:
                     save_settings_and_apply()
             elif state['scene']=='story':
                 if event.key in CONFIRM_KEYS: advance()
-                elif event.key==pygame.K_ESCAPE: state['scene']='menu'
+                elif event.key==pygame.K_ESCAPE: request_quit_confirmation()
                 elif event.key==pygame.K_F5: open_save_slots('save')
                 elif event.key==pygame.K_f: start_exploration()
             elif state['scene']=='explore':
-                if event.key in (pygame.K_TAB, pygame.K_ESCAPE):
+                if event.key == pygame.K_TAB:
                     state['scene'] = 'story'
                     state['npc_message'] = ''
+                elif event.key == pygame.K_ESCAPE:
+                    request_quit_confirmation()
                 elif event.key == pygame.K_F5:
                     open_save_slots('save')
                 elif event.key == pygame.K_e:
@@ -1895,9 +1958,10 @@ while True:
                 elif event.key in (pygame.K_UP,pygame.K_w): state['choice_cursor']=(state['choice_cursor']-1)%len(state['options'])
                 elif event.key in (pygame.K_DOWN,pygame.K_s): state['choice_cursor']=(state['choice_cursor']+1)%len(state['options'])
                 elif event.key in CONFIRM_KEYS: select_choice(state['choice_cursor'])
-                elif event.key==pygame.K_ESCAPE: state['scene']='menu'
+                elif event.key==pygame.K_ESCAPE: request_quit_confirmation()
             elif state['scene']=='ending':
-                if event.key in CONFIRM_KEYS + (pygame.K_ESCAPE,): state['scene']='menu'
+                if event.key in CONFIRM_KEYS: state['scene']='menu'
+                elif event.key==pygame.K_ESCAPE: request_quit_confirmation()
             elif state['scene']=='save_slots':
                 if event.key in (pygame.K_UP, pygame.K_w):
                     state['save_slot_selected'] = (state['save_slot_selected'] - 1) % SAVE_SLOT_COUNT
@@ -1915,6 +1979,13 @@ while True:
                     confirm_save_selection()
                 elif event.key == pygame.K_ESCAPE:
                     cancel_save_confirmation()
+            elif state['scene']=='quit_confirm':
+                if event.key in (pygame.K_LEFT, pygame.K_RIGHT, pygame.K_UP, pygame.K_DOWN):
+                    state['quit_confirm_selection'] = 1 - state['quit_confirm_selection']
+                elif event.key in CONFIRM_KEYS:
+                    resolve_quit_confirmation(state['quit_confirm_selection'] == 0)
+                elif event.key == pygame.K_ESCAPE:
+                    resolve_quit_confirmation(False)
         if event.type==pygame.TEXTINPUT and state['scene']=='login':
             if auth_active_field == 'username' and len(auth_username) < 24:
                 auth_username += event.text[:24 - len(auth_username)]
@@ -1953,6 +2024,18 @@ while True:
                         elif i==1: open_save_slots('load', 'menu')
                         elif i==2: state['scene']='settings'
                         else: pygame.quit(); sys.exit()
+            elif state['scene']=='quit_confirm':
+                logical_pos = (
+                    event.pos[0] * W / SCREEN_W,
+                    event.pos[1] * H / SCREEN_H,
+                )
+                controls = quit_confirmation_controls()
+                if controls['accept'].collidepoint(logical_pos):
+                    state['quit_confirm_selection'] = 0
+                    resolve_quit_confirmation(True)
+                elif controls['cancel'].collidepoint(logical_pos):
+                    state['quit_confirm_selection'] = 1
+                    resolve_quit_confirmation(False)
             elif state['scene']=='save_slots':
                 logical_pos = (
                     event.pos[0] * W / SCREEN_W,
@@ -2028,4 +2111,6 @@ while True:
         draw_hires_save_slots()
     elif state['scene']=='save_confirm':
         draw_hires_save_confirmation()
+    elif state['scene']=='quit_confirm':
+        draw_hires_quit_confirmation()
     pygame.display.flip(); clock.tick(60)
