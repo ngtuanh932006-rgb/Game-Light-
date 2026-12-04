@@ -11,6 +11,8 @@ SCREEN_W, SCREEN_H = W*SCALE, H*SCALE
 screen = pygame.display.set_mode((SCREEN_W, SCREEN_H))
 pygame.display.set_caption('THE CONSEQUENCE')
 canvas = pygame.Surface((W, H))
+_native_page_shade = None
+_native_page_shade_size = None
 # Load menu art robustly: try the assets folder, then embedded fallback.
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 ASSET_DIR = os.path.join(BASE_DIR, 'the_consequence_assets')
@@ -1135,15 +1137,78 @@ def submit_authentication():
     return ''
 
 
-def draw_authentication():
+def prepare_native_page():
+    global _native_page_shade, _native_page_shade_size
     draw_city_background(canvas)
+    pygame.transform.scale(canvas, (SCREEN_W, SCREEN_H), screen)
+    if _native_page_shade is None or _native_page_shade_size != (SCREEN_W, SCREEN_H):
+        _native_page_shade = pygame.Surface((SCREEN_W, SCREEN_H), pygame.SRCALPHA)
+        _native_page_shade.fill((6, 11, 20, 75))
+        _native_page_shade_size = (SCREEN_W, SCREEN_H)
+    screen.blit(_native_page_shade, (0, 0))
+    scale_x = SCREEN_W / W
+    scale_y = SCREEN_H / H
+    return scale_x, scale_y, min(scale_x, scale_y)
+
+
+def native_rect(rect, scale_x, scale_y):
+    return pygame.Rect(
+        round(rect.x * scale_x),
+        round(rect.y * scale_y),
+        round(rect.width * scale_x),
+        round(rect.height * scale_y),
+    )
+
+
+def draw_native_text(text, x, y, font_size, color, scale_x, scale_y, font_scale,
+                     bold=False, centered=False):
+    font = load_game_font(max(8, round(font_size * font_scale)), bold)
+    image = font.render(text, True, color)
+    if centered:
+        rect = image.get_rect(center=(round(x * scale_x), round(y * scale_y)))
+        screen.blit(image, rect)
+    else:
+        screen.blit(image, (round(x * scale_x), round(y * scale_y)))
+
+
+def draw_native_wrapped_text(text, x, y, max_width, font_size, color,
+                             scale_x, scale_y, font_scale):
+    font = load_game_font(max(8, round(font_size * font_scale)))
+    lines = text_wrap(text, font, max(1, round(max_width * scale_x)))
+    line_y = round(y * scale_y)
+    for line in lines:
+        screen.blit(font.render(line, True, color), (round(x * scale_x), line_y))
+        line_y += font.get_linesize() + max(1, round(2 * font_scale))
+
+
+def draw_native_button(rect, label, scale_x, scale_y, font_scale):
+    rect = native_rect(rect, scale_x, scale_y)
+    radius = max(4, round(5 * font_scale))
+    pygame.draw.rect(screen, (35, 49, 73), rect, border_radius=radius)
+    pygame.draw.rect(
+        screen,
+        BORDER,
+        rect,
+        max(1, round(font_scale)),
+        border_radius=radius,
+    )
+    font = load_game_font(max(8, round(14 * font_scale)))
+    text_image = font.render(label, True, WHITE)
+    screen.blit(text_image, text_image.get_rect(center=rect.center))
+
+
+def draw_authentication():
+    scale_x, scale_y, font_scale = prepare_native_page()
     panel = pygame.Rect(35, 15, 410, 240)
-    pygame.draw.rect(canvas, (12, 20, 32), panel)
-    pygame.draw.rect(canvas, BORDER, panel, 2)
+    panel = native_rect(panel, scale_x, scale_y)
+    pygame.draw.rect(screen, (12, 20, 32), panel)
+    pygame.draw.rect(screen, BORDER, panel, max(1, round(2 * font_scale)))
 
     title = 'ĐĂNG NHẬP' if auth_mode == 'login' else 'TẠO TÀI KHOẢN'
-    title_surface = TITLE.render(title, True, WHITE)
-    canvas.blit(title_surface, title_surface.get_rect(center=(W // 2, 39)))
+    draw_native_text(
+        title, W // 2, 39, 28, WHITE, scale_x, scale_y, font_scale,
+        bold=True, centered=True,
+    )
 
     controls = authentication_controls()
     labels = [
@@ -1159,26 +1224,52 @@ def draw_authentication():
         'confirmation': '*' * len(auth_confirmation),
     }
     for field, label, label_y in labels:
-        draw_text(canvas, label, 88, label_y, SMALL, WHITE, 304)
+        draw_native_text(label, 88, label_y, 11, WHITE, scale_x, scale_y, font_scale)
         rect = controls[field]
+        native_field = native_rect(rect, scale_x, scale_y)
         active = auth_active_field == field
-        pygame.draw.rect(canvas, (7, 12, 22), rect)
-        pygame.draw.rect(canvas, GOLD if active else BORDER, rect, 1)
+        pygame.draw.rect(screen, (7, 12, 22), native_field)
+        pygame.draw.rect(
+            screen,
+            GOLD if active else BORDER,
+            native_field,
+            max(1, round(font_scale)),
+        )
         value = values[field]
         if active and pygame.time.get_ticks() // 500 % 2 == 0:
             value += '|'
-        while value and FONT.size(value)[0] > rect.width - 12:
+        font = load_game_font(max(8, round(14 * font_scale)))
+        while value and font.size(value)[0] > native_field.width - round(12 * font_scale):
             value = value[1:]
-        text_surface = FONT.render(value, True, WHITE)
-        canvas.blit(text_surface, (rect.x + 6, rect.y + 5))
+        text_surface = font.render(value, True, WHITE)
+        text_rect = native_field.inflate(-round(8 * font_scale), -round(4 * font_scale))
+        screen.set_clip(text_rect)
+        screen.blit(
+            text_surface,
+            (native_field.x + round(6 * font_scale), native_field.y + round(4 * font_scale)),
+        )
+        screen.set_clip(None)
 
     if auth_message:
-        draw_text(canvas, auth_message, 70, 183, SMALL, GOLD, 340)
+        draw_native_wrapped_text(
+            auth_message, 70, 183, 340, 11, GOLD, scale_x, scale_y, font_scale
+        )
     else:
-        draw_text(canvas, 'TAB: chuyển ô • ENTER: xác nhận', 70, 183, SMALL, MUTED, 340)
-    button(canvas, controls['submit'], 'ĐĂNG NHẬP' if auth_mode == 'login' else 'TẠO TÀI KHOẢN')
-    button(canvas, controls['switch'], 'ĐĂNG KÝ' if auth_mode == 'login' else 'QUAY LẠI ĐĂNG NHẬP')
-    button(canvas, controls['quit'], 'THOÁT')
+        draw_native_wrapped_text(
+            'TAB: chuyển ô • ENTER: xác nhận',
+            70, 183, 340, 11, MUTED, scale_x, scale_y, font_scale,
+        )
+    draw_native_button(
+        controls['submit'],
+        'ĐĂNG NHẬP' if auth_mode == 'login' else 'TẠO TÀI KHOẢN',
+        scale_x, scale_y, font_scale,
+    )
+    draw_native_button(
+        controls['switch'],
+        'ĐĂNG KÝ' if auth_mode == 'login' else 'QUAY LẠI ĐĂNG NHẬP',
+        scale_x, scale_y, font_scale,
+    )
+    draw_native_button(controls['quit'], 'THOÁT', scale_x, scale_y, font_scale)
 
 
 def settings_controls():
@@ -1205,36 +1296,48 @@ def cycle_setting(key, options, direction):
 
 
 def draw_settings():
-    draw_city_background(canvas)
-    panel = pygame.Rect(20, 25, 440, 220)
-    pygame.draw.rect(canvas, (12, 20, 32), panel)
-    pygame.draw.rect(canvas, BORDER, panel, 2)
-    canvas.blit(TITLE.render('SETTINGS', True, WHITE), (42, 38))
+    scale_x, scale_y, font_scale = prepare_native_page()
+    panel = native_rect(pygame.Rect(20, 25, 440, 220), scale_x, scale_y)
+    pygame.draw.rect(screen, (12, 20, 32), panel)
+    pygame.draw.rect(screen, BORDER, panel, max(1, round(2 * font_scale)))
+
+    draw_native_text(
+        'SETTINGS', 42, 38, 28, WHITE, scale_x, scale_y,
+        font_scale, bold=True,
+    )
 
     controls = settings_controls()
-    draw_text(canvas, 'Window scale', 42, 81, SMALL, WHITE, 190)
-    button(canvas, controls['scale_down'], '<')
-    button(canvas, controls['scale_up'], '>')
-    scale_text = FONT.render(
-        '{}x'.format(state['settings']['scale']), True, WHITE
+    draw_native_text('Window scale', 42, 81, 11, WHITE, scale_x, scale_y, font_scale)
+    draw_native_button(controls['scale_down'], '<', scale_x, scale_y, font_scale)
+    draw_native_button(controls['scale_up'], '>', scale_x, scale_y, font_scale)
+    draw_native_text(
+        '{}x'.format(state['settings']['scale']),
+        334, 87, 14, WHITE, scale_x, scale_y, font_scale, centered=True,
     )
-    canvas.blit(scale_text, scale_text.get_rect(center=(334, 87)))
 
-    draw_text(canvas, 'Text speed', 42, 121, SMALL, WHITE, 190)
-    button(canvas, controls['speed_down'], '<')
-    button(canvas, controls['speed_up'], '>')
-    speed_text = FONT.render(state['settings']['text_speed'], True, WHITE)
-    canvas.blit(speed_text, speed_text.get_rect(center=(334, 127)))
+    draw_native_text('Text speed', 42, 121, 11, WHITE, scale_x, scale_y, font_scale)
+    draw_native_button(controls['speed_down'], '<', scale_x, scale_y, font_scale)
+    draw_native_button(controls['speed_up'], '>', scale_x, scale_y, font_scale)
+    draw_native_text(
+        state['settings']['text_speed'],
+        334, 127, 14, WHITE, scale_x, scale_y, font_scale, centered=True,
+    )
 
-    draw_text(canvas, 'Display mode', 42, 161, SMALL, WHITE, 190)
     mode = 'Fullscreen' if state['settings']['fullscreen'] else 'Windowed'
-    button(canvas, controls['fullscreen'], mode)
+    draw_native_text('Display mode', 42, 161, 11, WHITE, scale_x, scale_y, font_scale)
+    draw_native_button(controls['fullscreen'], mode, scale_x, scale_y, font_scale)
 
     if settings_message:
-        draw_text(canvas, settings_message, 75, 188, SMALL, (255, 190, 160), 330)
+        draw_native_wrapped_text(
+            settings_message, 75, 188, 330, 11, (255, 190, 160),
+            scale_x, scale_y, font_scale,
+        )
     else:
-        draw_text(canvas, 'ESC: return to main menu', 42, 188, SMALL, MUTED, 390)
-    button(canvas, controls['back'], 'BACK')
+        draw_native_text(
+            'ESC: return to main menu', 42, 188, 11, MUTED,
+            scale_x, scale_y, font_scale,
+        )
+    draw_native_button(controls['back'], 'BACK', scale_x, scale_y, font_scale)
 
 def draw_stats_screen():
     draw_office_background(canvas)
@@ -1458,13 +1561,19 @@ while True:
         pygame.display.flip()
         clock.tick(60)
         continue
-    elif state['scene']=='login': draw_authentication()
+    elif state['scene'] in ('login', 'settings'):
+        if state['scene'] == 'login':
+            draw_authentication()
+        else:
+            draw_settings()
+        pygame.display.flip()
+        clock.tick(60)
+        continue
     elif state['scene']=='story': draw_story()
     elif state['scene']=='explore':
         move_player(pygame.key.get_pressed(), 1/60)
         draw_exploration()
     elif state['scene']=='choice': draw_choice()
-    elif state['scene']=='settings': draw_settings()
     elif state['scene']=='ending': draw_stats_screen()
     pygame.transform.scale(canvas,(SCREEN_W,SCREEN_H),screen)  # crisp nearest-neighbor pixel-art scaling
     draw_hires_dialogue()
