@@ -1351,34 +1351,100 @@ def draw_stats_screen():
 
 
 def draw_hires_dialogue():
-    """Draw crisp Unicode dialogue at native window resolution."""
+    """Draw the story HUD with a separated header and dialogue panel."""
     if state['scene'] not in ('story', 'choice'):
         return
 
-    scale = SCREEN_W / W
-    panel = pygame.Rect(24, int(188*scale), SCREEN_W-48, int(74*scale))
-    pygame.draw.rect(screen, (13,19,31), panel)
-    pygame.draw.rect(screen, BORDER, panel, 3)
-    small_font = load_game_font(20)
+    scale_x = SCREEN_W / W
+    scale_y = SCREEN_H / H
+    font_scale = min(scale_x, scale_y)
+    margin_x = round(8 * scale_x)
+    header = pygame.Rect(
+        margin_x,
+        round(7 * scale_y),
+        SCREEN_W - margin_x * 2,
+        round(35 * scale_y),
+    )
+    pygame.draw.rect(screen, (13, 19, 31), header, border_radius=8)
+    pygame.draw.rect(screen, BORDER, header, max(2, round(1.2 * font_scale)), border_radius=8)
+    draw_native_text(
+        f"DAY {state['day']}  |  REBOUND CORPORATION",
+        16, 11, 6.5, WHITE, scale_x, scale_y, font_scale, bold=True,
+    )
+
+    stats = state['stats']
+    stat_items = [
+        ('Empathy', stats['Empathy']),
+        ('Professionalism', stats['Professionalism']),
+        ('Trust', stats['Trust']),
+        ('Outcome', stats['Outcome']),
+    ]
+    stat_gap = 4
+    stat_x = 16
+    stat_width = (W - 32 - stat_gap * 3) / 4
+    for index, (label, value) in enumerate(stat_items):
+        logical_rect = pygame.Rect(
+            round(stat_x + index * (stat_width + stat_gap)),
+            25,
+            round(stat_width),
+            12,
+        )
+        rect = native_rect(logical_rect, scale_x, scale_y)
+        pygame.draw.rect(screen, (28, 41, 61), rect, border_radius=4)
+        text = f'{label}: {value}'
+        draw_native_text(
+            text,
+            logical_rect.centerx,
+            logical_rect.centery,
+            5.5, (215, 223, 233), scale_x, scale_y, font_scale, centered=True,
+        )
+
+    panel_height = max(92, round(H * 0.36))
+    panel_logical = pygame.Rect(
+        8,
+        H - panel_height - 8,
+        W - 16,
+        panel_height,
+    )
+    panel = native_rect(panel_logical, scale_x, scale_y)
+    pygame.draw.rect(screen, (13, 19, 31), panel, border_radius=8)
+    pygame.draw.rect(screen, BORDER, panel, max(2, round(1.2 * font_scale)), border_radius=8)
+    padding_x = round(10 * scale_x)
+    body_x = panel.x + padding_x
+    speaker_y = panel.y + round(6 * scale_y)
+    hint_y = panel.bottom - round(14 * scale_y)
+    body_width = panel.width - padding_x * 2
 
     if state['scene'] == 'story':
-        line = state['lines'][state['line']] if state.get('lines') else {'speaker':'','text':''}
+        line = state['lines'][state['line']] if state.get('lines') else {'speaker': '', 'text': ''}
         speaker = normalize_text(line.get('speaker',''))
-        name_font = load_game_font(27, bold=True)
-        name_rect = pygame.Rect(panel.x+30, panel.y+10, min(520, panel.width-60), 46)
-        pygame.draw.rect(screen, (29,42,64), name_rect)
-        pygame.draw.rect(screen, BORDER, name_rect, 2)
-        name_surf = name_font.render(speaker.upper(), True, WHITE)
-        screen.blit(name_surf, (name_rect.x+12, name_rect.y+4))
+        name_rect = pygame.Rect(
+            panel.x + padding_x,
+            speaker_y,
+            min(round(180 * scale_x), panel.width - padding_x * 2),
+            max(32, round(14 * scale_y)),
+        )
+        pygame.draw.rect(screen, (29, 42, 64), name_rect, border_radius=4)
+        pygame.draw.rect(screen, BORDER, name_rect, max(1, round(font_scale)), border_radius=4)
+        draw_native_text(
+            speaker.upper(),
+            18, panel_logical.y + 8, 8.5, WHITE,
+            scale_x, scale_y, font_scale, bold=True,
+        )
 
         body = normalize_text(line.get('text',''))
-        body_size = 22
+        body_size = max(14, round(7.3 * font_scale))
         body_font = load_game_font(body_size)
-        wrapped = text_wrap(body, body_font, panel.width-72)
-        while len(wrapped) > 6 and body_size > 14:
+        body_y = speaker_y + name_rect.height + round(4 * scale_y)
+        body_bottom = hint_y - round(5 * scale_y)
+        wrapped = text_wrap(body, body_font, body_width)
+        while (
+            body_y + len(wrapped) * body_font.get_linesize() > body_bottom
+            and body_size > 14
+        ):
             body_size -= 1
             body_font = load_game_font(body_size)
-            wrapped = text_wrap(body, body_font, panel.width-72)
+            wrapped = text_wrap(body, body_font, body_width)
 
         if state.get('dialogue_reveal_all'):
             visible_characters = len(body)
@@ -1388,47 +1454,63 @@ def draw_hires_dialogue():
                 len(body),
                 int(elapsed * TEXT_SPEED_CPS[state['settings']['text_speed']]),
             )
-        wrapped = text_wrap(body[:visible_characters], body_font, panel.width-72)
-        y = panel.y+64
-        line_step = body_font.get_linesize()+1
+        wrapped = text_wrap(body[:visible_characters], body_font, body_width)
+        y = body_y
+        line_step = body_font.get_linesize() + max(1, round(font_scale))
         for text_line in wrapped:
-            if y + body_font.get_linesize() > panel.bottom-8:
+            if y + body_font.get_linesize() > body_bottom:
                 break
-            screen.blit(body_font.render(text_line, True, WHITE), (panel.x+36, y))
+            screen.blit(body_font.render(text_line, True, WHITE), (body_x, y))
             y += line_step
 
-        top = small_font.render(f"DAY {state['day']}  |  REBOUND CORPORATION", True, MUTED)
-        screen.blit(top, (18, 10))
-        stats = state['stats']
-        stats_text = f"Empathy {stats['Empathy']}   Professionalism {stats['Professionalism']}   Trust {stats['Trust']}   Outcome {stats['Outcome']}"
-        screen.blit(small_font.render(stats_text, True, (205,214,224)), (18, 37))
-        hint = small_font.render('SPACE / ENTER: tiếp tục (nhấn lại để hiện hết)     F: khám phá     ESC: menu     F5: lưu', True, MUTED)
-        screen.blit(hint, (18, int(177*scale)+6))
+        draw_native_text(
+            'SPACE / ENTER: tiếp tục (nhấn lại để hiện hết)   •   F: khám phá   •   ESC: menu   •   F5: lưu',
+            16, panel_logical.bottom - 13, 5.2, MUTED,
+            scale_x, scale_y, font_scale,
+        )
     else:
-        prompt_font = load_game_font(26, bold=True)
-        prompt_lines = text_wrap(state['prompt'], prompt_font, panel.width-60)
-        py = panel.y+9
-        for ln in prompt_lines[:2]:
-            screen.blit(prompt_font.render(ln, True, WHITE), (panel.x+30, py))
-            py += prompt_font.get_linesize()+2
-        option_font = load_game_font(22)
-        for i,opt in enumerate(state['options']):
-            oy = panel.y+65+i*42
-            rect = pygame.Rect(panel.x+30, oy, panel.width-60, 38)
-            pygame.draw.rect(screen, (45,61,87) if i==state['choice_cursor'] else (27,39,58), rect)
-            pygame.draw.rect(screen, BORDER, rect, 1)
-            label = ('▶ ' if i==state['choice_cursor'] else '  ')+normalize_text(opt[0])
+        prompt_font = load_game_font(max(18, round(8 * font_scale)), bold=True)
+        prompt_lines = text_wrap(state['prompt'], prompt_font, body_width)
+        prompt_y = speaker_y + round(3 * scale_y)
+        for line_text in prompt_lines[:2]:
+            screen.blit(prompt_font.render(line_text, True, WHITE), (body_x, prompt_y))
+            prompt_y += prompt_font.get_linesize() + max(2, round(2 * font_scale))
+
+        option_font = load_game_font(max(15, round(7 * font_scale)))
+        option_height = max(30, round(12 * scale_y))
+        option_gap = max(4, round(2 * scale_y))
+        option_y = prompt_y + round(3 * scale_y)
+        for index, option in enumerate(state['options']):
+            rect = pygame.Rect(
+                body_x,
+                option_y + index * (option_height + option_gap),
+                body_width,
+                option_height,
+            )
+            selected = index == state['choice_cursor']
+            pygame.draw.rect(
+                screen,
+                (45, 61, 87) if selected else (27, 39, 58),
+                rect,
+                border_radius=5,
+            )
+            pygame.draw.rect(screen, BORDER, rect, max(1, round(font_scale)), border_radius=5)
+            label = ('▶ ' if selected else '  ') + normalize_text(option[0])
             current_font = option_font
-            option_size = 22
-            while current_font.size(label)[0] > rect.width-20 and option_size > 14:
+            option_size = current_font.get_height()
+            while current_font.size(label)[0] > rect.width - padding_x and option_size > 14:
                 option_size -= 1
                 current_font = load_game_font(option_size)
-            screen.blit(current_font.render(label, True, WHITE), (rect.x+10, rect.y+4))
-        stats = state['stats']
-        stats_text = f"Empathy {stats['Empathy']}   Professionalism {stats['Professionalism']}   Trust {stats['Trust']}   Outcome {stats['Outcome']}"
-        screen.blit(small_font.render(stats_text, True, (205,214,224)), (18, 10))
-        choice_hint = small_font.render('UP/DOWN: chọn     ENTER: xác nhận     ESC: menu', True, MUTED)
-        screen.blit(choice_hint, (18, int(177*scale)+6))
+            screen.blit(
+                current_font.render(label, True, WHITE),
+                (rect.x + padding_x // 2, rect.y + max(2, (rect.height - current_font.get_height()) // 2)),
+            )
+
+        draw_native_text(
+            'UP/DOWN: chọn   •   ENTER: xác nhận   •   ESC: menu',
+            16, panel_logical.bottom - 13, 5.2, MUTED,
+            scale_x, scale_y, font_scale,
+        )
 
 # ---------------------- MAIN LOOP ----------------------
 while True:
