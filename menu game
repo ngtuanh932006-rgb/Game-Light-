@@ -1,5 +1,7 @@
 import pygame
 import os
+import json
+import logging
 
 pygame.init()
 
@@ -9,17 +11,87 @@ pygame.init()
 #   BVfVN2.png       = pixel-art city background
 #   menu_overlay.png  = extracted menu UI from 123.jpg
 # --------------------------------------------------
-WIDTH, HEIGHT = 1247, 775
+BASE_WIDTH, BASE_HEIGHT = 1247, 775
+WIDTH, HEIGHT = BASE_WIDTH, BASE_HEIGHT
 FPS = 60
-screen = pygame.display.set_mode((WIDTH, HEIGHT))
-pygame.display.set_caption("THE CONSEQUENCE - Light Novel")
-clock = pygame.time.Clock()
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+APP_NAME = "TheConsequence"
+SETTINGS_PATH = os.path.join(
+    os.environ.get("APPDATA", os.path.expanduser("~")),
+    APP_NAME,
+    "settings.json",
+)
+RESOLUTIONS = [(960, 600), (BASE_WIDTH, BASE_HEIGHT), (1600, 900)]
+TEXT_SPEEDS = ["Slow", "Normal", "Fast"]
+TEXT_SPEED_CPS = {"Slow": 18, "Normal": 36, "Fast": 72}
+logger = logging.getLogger(__name__)
 
 BG_PATH = os.path.join(BASE_DIR, "BVfVN2.png")
 UI_PATH = os.path.join(BASE_DIR, "menu_overlay.png")
 
+pygame.display.set_caption("THE CONSEQUENCE - Light Novel")
+clock = pygame.time.Clock()
 
+def load_settings():
+    defaults = {
+        "resolution": [BASE_WIDTH, BASE_HEIGHT],
+        "fullscreen": False,
+        "text_speed": "Normal",
+    }
+    try:
+        with open(SETTINGS_PATH, "r", encoding="utf-8") as settings_file:
+            saved = json.load(settings_file)
+    except FileNotFoundError:
+        return defaults
+    except (OSError, json.JSONDecodeError) as error:
+        logger.warning("Could not load game settings: %s", error)
+        return defaults
+
+    if not isinstance(saved, dict):
+        return defaults
+    resolution = saved.get("resolution")
+    if isinstance(resolution, list) and len(resolution) == 2:
+        try:
+            resolution = tuple(int(value) for value in resolution)
+        except (TypeError, ValueError):
+            resolution = None
+        if resolution in RESOLUTIONS:
+            defaults["resolution"] = list(resolution)
+    if isinstance(saved.get("fullscreen"), bool):
+        defaults["fullscreen"] = saved["fullscreen"]
+    if saved.get("text_speed") in TEXT_SPEEDS:
+        defaults["text_speed"] = saved["text_speed"]
+    return defaults
+
+
+def save_settings():
+    try:
+        os.makedirs(os.path.dirname(SETTINGS_PATH), exist_ok=True)
+        temporary_path = SETTINGS_PATH + ".tmp"
+        with open(temporary_path, "w", encoding="utf-8") as settings_file:
+            json.dump(settings, settings_file, indent=2)
+        os.replace(temporary_path, SETTINGS_PATH)
+        return True
+    except OSError:
+        logger.exception("Could not save game settings to %s", SETTINGS_PATH)
+        return False
+
+
+settings = load_settings()
+
+
+def apply_display_settings():
+    global WIDTH, HEIGHT, screen
+    if settings["fullscreen"]:
+        display_info = pygame.display.Info()
+        WIDTH, HEIGHT = display_info.current_w, display_info.current_h
+        screen = pygame.display.set_mode((WIDTH, HEIGHT), pygame.FULLSCREEN)
+    else:
+        WIDTH, HEIGHT = settings["resolution"]
+        screen = pygame.display.set_mode((WIDTH, HEIGHT))
+
+
+apply_display_settings()
 
 def load_img(path):
     try:
@@ -57,7 +129,8 @@ def draw_main_menu():
 
     # UI overlay made from the first screenshot (without its plain background)
     if ui_image:
-        screen.blit(ui_image, (0, 0))
+        scaled_ui = pygame.transform.scale(ui_image, (WIDTH, HEIGHT))
+        screen.blit(scaled_ui, (0, 0))
     else:
         # Fallback UI if menu_overlay.png is missing
         font_title = pygame.font.SysFont("arial", 60, bold=True)
@@ -71,7 +144,7 @@ def draw_main_menu():
         screen.blit(tagline, tagline.get_rect(center=(WIDTH // 2, 320)))
         labels = ["NEW GAME", "CONTINUE", "SETTINGS", "QUIT GAME"]
         for i, label in enumerate(labels):
-            rect = pygame.Rect(450, 395 + i * 90, 350, 68)
+            rect = menu_button_rect(i)
             pygame.draw.rect(screen, (36, 48, 72), rect, border_radius=13)
             pygame.draw.rect(screen, (125, 150, 180), rect, 2, border_radius=13)
             txt = font_btn.render(label, True, (240, 243, 249))
@@ -80,12 +153,33 @@ def draw_main_menu():
 
 
 # Button hitboxes match the buttons in the menu screenshot.
-BUTTONS = {
-    "new": pygame.Rect(450, 395, 350, 68),
-    "continue": pygame.Rect(450, 485, 350, 68),
-    "settings": pygame.Rect(450, 575, 350, 68),
-    "quit": pygame.Rect(450, 665, 350, 68),
+def menu_button_rect(index):
+    scale_x = WIDTH / BASE_WIDTH
+    scale_y = HEIGHT / BASE_HEIGHT
+    return pygame.Rect(
+        int(450 * scale_x),
+        int((395 + index * 90) * scale_y),
+        int(350 * scale_x),
+        int(68 * scale_y),
+    )
+
+
+BUTTON_INDICES = {
+    "new": 0,
+    "continue": 1,
+    "settings": 2,
+    "quit": 3,
 }
+BUTTONS = {}
+
+
+def update_menu_buttons():
+    BUTTONS.clear()
+    for button_name, button_index in BUTTON_INDICES.items():
+        BUTTONS[button_name] = menu_button_rect(button_index)
+
+
+update_menu_buttons()
 
 
 
@@ -94,16 +188,104 @@ def draw_settings():
     shade = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
     shade.fill((7, 12, 25, 175))
     screen.blit(shade, (0, 0))
-    font_title = pygame.font.SysFont("arial", 56, bold=True)
-    font_btn = pygame.font.SysFont("arial", 30, bold=True)
+    panel_width = min(850, WIDTH - 60)
+    panel_height = min(560, HEIGHT - 50)
+    panel = pygame.Rect(
+        (WIDTH - panel_width) // 2,
+        (HEIGHT - panel_height) // 2,
+        panel_width,
+        panel_height,
+    )
+    pygame.draw.rect(screen, (11, 19, 34), panel, border_radius=8)
+    pygame.draw.rect(screen, (95, 125, 155), panel, 3, border_radius=8)
+
+    font_title = pygame.font.SysFont("arial", min(56, HEIGHT // 10), bold=True)
+    font_label = pygame.font.SysFont("arial", min(27, HEIGHT // 22))
+    font_value = pygame.font.SysFont("arial", min(25, HEIGHT // 24), bold=True)
+    font_btn = pygame.font.SysFont("arial", min(25, HEIGHT // 24), bold=True)
     title = font_title.render("SETTINGS", True, (240, 243, 249))
-    screen.blit(title, title.get_rect(center=(WIDTH // 2, 210)))
-    back = pygame.Rect(WIDTH // 2 - 175, 430, 350, 68)
+    screen.blit(title, title.get_rect(center=(WIDTH // 2, panel.top + 65)))
+
+    row_height = max(50, min(70, panel_height // 8))
+    first_row_y = panel.top + panel_height // 3
+    label_x = panel.left + 45
+    control_right = panel.right - 45
+
+    def draw_row_label(text, center_y):
+        label = font_label.render(text, True, (190, 201, 218))
+        screen.blit(label, (label_x, center_y - label.get_height() // 2))
+
+    def draw_arrow_button(rect, label):
+        pygame.draw.rect(screen, (36, 48, 72), rect, border_radius=8)
+        pygame.draw.rect(screen, (125, 150, 180), rect, 2, border_radius=8)
+        text = font_btn.render(label, True, (240, 243, 249))
+        screen.blit(text, text.get_rect(center=rect.center))
+
+    control_width = min(52, panel_width // 12)
+    resolution_y = first_row_y
+    resolution_left = pygame.Rect(
+        control_right - control_width * 3 - 155,
+        resolution_y - row_height // 2,
+        control_width,
+        row_height,
+    )
+    resolution_right = resolution_left.move(control_width + 145, 0)
+    draw_row_label("Window size", resolution_y)
+    draw_arrow_button(resolution_left, "<")
+    resolution_text = font_value.render(
+        "{} x {}".format(*settings["resolution"]), True, (240, 243, 249)
+    )
+    screen.blit(resolution_text, resolution_text.get_rect(center=(
+        (resolution_left.right + resolution_right.left) // 2,
+        resolution_y,
+    )))
+    draw_arrow_button(resolution_right, ">")
+
+    mode_y = resolution_y + row_height + 18
+    draw_row_label("Display mode", mode_y)
+    mode_rect = pygame.Rect(
+        control_right - 200, mode_y - row_height // 2, 200, row_height
+    )
+    draw_arrow_button(mode_rect, "Fullscreen" if settings["fullscreen"] else "Windowed")
+
+    speed_y = mode_y + row_height + 18
+    draw_row_label("Text speed", speed_y)
+    speed_left = pygame.Rect(
+        control_right - 250, speed_y - row_height // 2, control_width, row_height
+    )
+    speed_right = speed_left.move(198, 0)
+    draw_arrow_button(speed_left, "<")
+    speed_text = font_value.render(settings["text_speed"], True, (240, 243, 249))
+    screen.blit(speed_text, speed_text.get_rect(center=(
+        (speed_left.right + speed_right.left) // 2,
+        speed_y,
+    )))
+    draw_arrow_button(speed_right, ">")
+
+    back = pygame.Rect(
+        WIDTH // 2 - min(175, panel_width // 3),
+        panel.bottom - row_height - 25,
+        min(350, panel_width * 2 // 3),
+        row_height,
+    )
     pygame.draw.rect(screen, (36, 48, 72), back, border_radius=12)
     pygame.draw.rect(screen, (125, 150, 180), back, 2, border_radius=12)
     label = font_btn.render("BACK", True, (240, 243, 249))
     screen.blit(label, label.get_rect(center=back.center))
-    return back
+
+    if settings_message:
+        message = pygame.font.SysFont("arial", 18).render(
+            settings_message, True, (240, 170, 150)
+        )
+        screen.blit(message, message.get_rect(center=(WIDTH // 2, back.top - 20)))
+    return {
+        "back": back,
+        "resolution_left": resolution_left,
+        "resolution_right": resolution_right,
+        "mode": mode_rect,
+        "speed_left": speed_left,
+        "speed_right": speed_right,
+    }
 
 
 
@@ -116,7 +298,13 @@ def draw_story_placeholder():
     font_text = pygame.font.SysFont("arial", 28)
     title = font_title.render("REBOUND CORPORATION", True, (240, 243, 249))
     screen.blit(title, title.get_rect(center=(WIDTH // 2, 220)))
-    msg = font_text.render("Your Visual Novel story starts here.", True, (190, 201, 218))
+    story = "Your Visual Novel story starts here."
+    visible_count = min(
+        len(story),
+        int((pygame.time.get_ticks() - story_start_ticks) / 1000
+            * TEXT_SPEED_CPS[settings["text_speed"]]),
+    )
+    msg = font_text.render(story[:visible_count], True, (190, 201, 218))
     screen.blit(msg, msg.get_rect(center=(WIDTH // 2, 310)))
     hint = font_text.render("Press ESC to return to menu", True, (240, 243, 249))
     screen.blit(hint, hint.get_rect(center=(WIDTH // 2, 400)))
@@ -128,6 +316,8 @@ def draw_story_placeholder():
 # --------------------------------------------------
 state = "menu"
 running = True
+settings_message = ""
+story_start_ticks = pygame.time.get_ticks()
 
 while running:
     clock.tick(FPS)
@@ -135,7 +325,7 @@ while running:
     if state == "menu":
         draw_main_menu()
     elif state == "settings":
-        back_rect = draw_settings()
+        settings_rects = draw_settings()
     elif state == "story":
         draw_story_placeholder()  # replace this with your actual VN scene
 
@@ -155,14 +345,50 @@ while running:
             if state == "menu":
                 if BUTTONS["new"].collidepoint(event.pos):
                     state = "story"
+                    story_start_ticks = pygame.time.get_ticks()
                 elif BUTTONS["continue"].collidepoint(event.pos):
                     state = "story"  # connect save/load later
+                    story_start_ticks = pygame.time.get_ticks()
                 elif BUTTONS["settings"].collidepoint(event.pos):
                     state = "settings"
                 elif BUTTONS["quit"].collidepoint(event.pos):
                     running = False
-            elif state == "settings" and back_rect.collidepoint(event.pos):
-                state = "menu"
+            elif state == "settings":
+                changed = False
+                if settings_rects["back"].collidepoint(event.pos):
+                    state = "menu"
+                elif settings_rects["resolution_left"].collidepoint(event.pos):
+                    current = RESOLUTIONS.index(tuple(settings["resolution"]))
+                    settings["resolution"] = list(RESOLUTIONS[(current - 1) % len(RESOLUTIONS)])
+                    changed = True
+                elif settings_rects["resolution_right"].collidepoint(event.pos):
+                    current = RESOLUTIONS.index(tuple(settings["resolution"]))
+                    settings["resolution"] = list(RESOLUTIONS[(current + 1) % len(RESOLUTIONS)])
+                    changed = True
+                elif settings_rects["mode"].collidepoint(event.pos):
+                    settings["fullscreen"] = not settings["fullscreen"]
+                    changed = True
+                elif settings_rects["speed_left"].collidepoint(event.pos):
+                    current = TEXT_SPEEDS.index(settings["text_speed"])
+                    settings["text_speed"] = TEXT_SPEEDS[(current - 1) % len(TEXT_SPEEDS)]
+                    changed = True
+                elif settings_rects["speed_right"].collidepoint(event.pos):
+                    current = TEXT_SPEEDS.index(settings["text_speed"])
+                    settings["text_speed"] = TEXT_SPEEDS[(current + 1) % len(TEXT_SPEEDS)]
+                    changed = True
+
+                if changed:
+                    apply_display_settings()
+                    update_menu_buttons()
+                    settings_message = (
+                        "" if save_settings() else "Could not save settings"
+                    )
+            elif state == "story" and event.type == pygame.MOUSEBUTTONDOWN:
+                story_start_ticks = (
+                    pygame.time.get_ticks()
+                    - len("Your Visual Novel story starts here.")
+                    * 1000 // TEXT_SPEED_CPS[settings["text_speed"]]
+                )
 
     pygame.display.flip()
 
