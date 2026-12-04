@@ -30,3 +30,9 @@ CÀI ĐẶT:
 - Tên tài khoản gồm 3-24 ký tự ASCII (a-z, 0-9, dấu gạch dưới); mật khẩu từ 8-128 ký tự.
 - Dùng chuột hoặc phím TAB để chọn ô, ENTER để xác nhận; ESC hoặc nút THOÁT để thoát game.
 - Tài khoản được lưu cục bộ tại %APPDATA%\TheConsequence\accounts.json. Mật khẩu lưu dưới dạng PBKDF2 hash có salt; đây là đăng nhập cục bộ, không đồng bộ qua mạng.
+
+LƯU / TẢI GAME:
+- Nhấn F5 trong hội thoại, màn hình lựa chọn hoặc khám phá để mở danh sách 6 ô lưu.
+- Chọn ô trống rồi xác nhận để lưu; chọn ô đã có dữ liệu sẽ hỏi trước khi ghi đè.
+- Chọn Hủy để quay lại danh sách ô lưu. Từ menu chính, chọn CONTINUE để chọn game đã lưu.
+- Các ô lưu mới nằm tại %APPDATA%\TheConsequence\Saves. Save cũ cạnh file game được nhận làm ô lưu đầu tiên.

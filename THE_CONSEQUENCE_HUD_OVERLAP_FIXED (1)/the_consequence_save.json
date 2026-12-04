@@ -161,5 +161,41 @@
       "mood": "normal"
     }
   ],
-  "line": 27
+  "line": 1,
+  "ending_key": "ideal",
+  "ending_name": "THE IDEAL EMPLOYEE",
+  "prompt": "Minh nên lựa chọn cách xử lý nào?",
+  "options": [
+    [
+      "A. Từ chối thẳng thừng.",
+      "A",
+      {
+        "Empathy": -5,
+        "Professionalism": -10,
+        "Trust": -15,
+        "Outcome": -15
+      }
+    ],
+    [
+      "B. Trao đổi và đề xuất sắp xếp công việc.",
+      "B",
+      {
+        "Empathy": 5,
+        "Professionalism": 15,
+        "Trust": 10,
+        "Outcome": 10
+      }
+    ],
+    [
+      "C. Chấp nhận tất cả dù biết không thể hoàn thành.",
+      "C",
+      {
+        "Empathy": 0,
+        "Professionalism": -10,
+        "Trust": -5,
+        "Outcome": -5
+      }
+    ]
+  ],
+  "choice_cursor": 1
 }

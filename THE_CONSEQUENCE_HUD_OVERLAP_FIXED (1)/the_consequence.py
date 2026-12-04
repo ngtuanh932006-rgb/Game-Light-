@@ -87,6 +87,18 @@ SETTINGS_DIR = os.path.join(
 )
 SETTINGS_FILE = os.path.join(SETTINGS_DIR, 'settings.json')
 ACCOUNTS_FILE = os.path.join(SETTINGS_DIR, 'accounts.json')
+SAVE_SLOTS_DIR = os.path.join(SETTINGS_DIR, 'Saves')
+SAVE_SLOT_COUNT = 6
+SAVE_SLOT_FILES = tuple(
+    os.path.join(SAVE_SLOTS_DIR, 'slot_{}.json'.format(slot_number))
+    for slot_number in range(1, SAVE_SLOT_COUNT + 1)
+)
+SAVE_STATE_KEYS = (
+    'day', 'stats', 'history', 'choice_taken', 'scene', 'lines', 'line',
+    'pending_choice', 'fired_overload', 'ending_key', 'ending_name',
+    'prompt', 'options', 'choice_cursor', 'room', 'player_pos',
+    'nearby_npc', 'npc_message',
+)
 WINDOW_SCALES = (2, 3, 4)
 TEXT_SPEEDS = ('Slow', 'Normal', 'Fast')
 TEXT_SPEED_CPS = {'Slow': 18, 'Normal': 36, 'Fast': 72}
@@ -207,6 +219,13 @@ state = {
     'choice_taken': {},
     'menu_selection': 0,
     'settings': load_game_settings(),
+    'save_mode': 'save',
+    'save_return_scene': 'story',
+    'save_slot_selected': 0,
+    'save_confirm_selection': 0,
+    'save_confirm_overwrite': False,
+    'save_slots': [],
+    'save_message': '',
 }
 local_accounts = load_accounts()
 auth_mode = 'login'
@@ -822,23 +841,174 @@ def ending():
 def start_new():
     state['stats']={'Empathy':0,'Professionalism':0,'Trust':0,'Outcome':0}; state['history']=[]; state['choice_taken']={}; state.pop('fired_overload',None); day1()
 
-def continue_story():
+def validate_save_data(saved):
+    if not isinstance(saved, dict):
+        raise ValueError('Save data must be an object.')
+    if (
+        not isinstance(saved.get('day'), int)
+        or isinstance(saved.get('day'), bool)
+        or not isinstance(saved.get('stats'), dict)
+    ):
+        raise ValueError('Save data is missing required game state.')
+    scene = saved.get('scene', 'story')
+    if scene not in ('story', 'choice', 'explore'):
+        raise ValueError('Save data contains an unsupported scene.')
+    if scene == 'story':
+        lines = saved.get('lines')
+        line_index = saved.get('line')
+        if (
+            not isinstance(lines, list)
+            or not isinstance(line_index, int)
+            or isinstance(line_index, bool)
+            or not 0 <= line_index < len(lines)
+        ):
+            raise ValueError('Save data contains invalid story progress.')
+    if scene == 'choice':
+        options = saved.get('options')
+        choice_index = saved.get('choice_cursor')
+        if (
+            not isinstance(options, list)
+            or not options
+            or not isinstance(choice_index, int)
+            or isinstance(choice_index, bool)
+            or not 0 <= choice_index < len(options)
+        ):
+            raise ValueError('Save data contains invalid choice progress.')
+    if scene == 'explore':
+        position = saved.get('player_pos')
+        if (
+            not isinstance(position, list)
+            or len(position) != 2
+            or any(not isinstance(value, (int, float)) for value in position)
+        ):
+            raise ValueError('Save data is missing the player position.')
+    return saved
+
+
+def read_save_slot(slot_index):
+    if not 0 <= slot_index < SAVE_SLOT_COUNT:
+        raise ValueError('Invalid save slot.')
+
+    try:
+        with open(SAVE_SLOT_FILES[slot_index], 'r', encoding='utf-8') as save_file:
+            saved = json.load(save_file)
+    except FileNotFoundError:
+        if slot_index != 0:
+            return None
+        try:
+            with open(SAVE_FILE, 'r', encoding='utf-8') as save_file:
+                saved = json.load(save_file)
+        except FileNotFoundError:
+            return None
+    return validate_save_data(saved)
+
+
+def scan_save_slots():
+    slots = []
+    for slot_index in range(SAVE_SLOT_COUNT):
+        try:
+            saved = read_save_slot(slot_index)
+        except (OSError, UnicodeError, ValueError) as error:
+            logger.warning('Could not read save slot %d: %s', slot_index + 1, error)
+            slots.append({'status': 'error', 'data': None})
+        else:
+            status = 'occupied' if saved is not None else 'empty'
+            slots.append({'status': status, 'data': saved})
+    return slots
+
+
+def open_save_slots(mode, return_scene=None):
+    state['save_mode'] = mode
+    state['save_return_scene'] = return_scene or state['scene']
+    state['save_slot_selected'] = 0
+    state['save_slots'] = scan_save_slots()
+    state['save_message'] = ''
+    if mode == 'load':
+        statuses = [slot['status'] for slot in state['save_slots']]
+        if all(status == 'empty' for status in statuses):
+            state['save_message'] = 'Chưa có game nào được lưu.'
+        elif not any(status == 'occupied' for status in statuses):
+            state['save_message'] = 'Có ô lưu bị lỗi và không thể tải.'
+    state['scene'] = 'save_slots'
+
+
+def activate_save_slot(slot_index):
+    state['save_slot_selected'] = slot_index
+    slot = state['save_slots'][slot_index]
+    if state['save_mode'] == 'save':
+        state['save_confirm_overwrite'] = slot['status'] != 'empty'
+        state['save_confirm_selection'] = 0
+        state['save_message'] = ''
+        state['scene'] = 'save_confirm'
+    elif slot['status'] == 'occupied':
+        continue_story(slot_index)
+    elif slot['status'] == 'error':
+        state['save_message'] = 'Ô lưu này không đọc được. Hãy lưu đè để thay thế dữ liệu lỗi.'
+    else:
+        state['save_message'] = 'Ô này chưa có dữ liệu để tải.'
+
+
+def continue_story(slot_index):
     global dialogue_started_at
     try:
-        with open(SAVE_FILE,'r',encoding='utf8') as f: saved=json.load(f)
-        for k in ['day','stats','history','choice_taken','scene','lines','line','pending_choice','fired_overload','ending_key','ending_name','prompt','options','choice_cursor']:
-            if k in saved: state[k]=saved[k]
-        if state.get('scene') not in ('choice', 'explore'):
-            state['scene']='story'
-        elif state.get('scene') == 'explore':
-            state['scene']='story'
-        state['dialogue_reveal_all'] = False
-        dialogue_started_at = pygame.time.get_ticks()
-    except Exception: start_new()
+        saved = read_save_slot(slot_index)
+    except (OSError, UnicodeError, ValueError) as error:
+        logger.exception('Could not load save slot %d: %s', slot_index + 1, error)
+        state['save_message'] = 'Không thể tải ô lưu này.'
+        return False
+    if saved is None:
+        state['save_message'] = 'Ô này chưa có dữ liệu để tải.'
+        return False
 
-def save_game():
-    data={k:state[k] for k in ['day','stats','history','choice_taken','scene','lines','line','pending_choice','fired_overload','ending_key','ending_name','prompt','options','choice_cursor'] if k in state}
-    with open(SAVE_FILE,'w',encoding='utf8') as f: json.dump(data,f,ensure_ascii=False,indent=2)
+    for key in SAVE_STATE_KEYS:
+        if key in saved:
+            state[key] = saved[key]
+    state['scene'] = saved.get('scene', 'story')
+    state['dialogue_reveal_all'] = False
+    dialogue_started_at = pygame.time.get_ticks()
+    state['save_message'] = ''
+    return True
+
+
+def save_game(slot_index):
+    if not 0 <= slot_index < SAVE_SLOT_COUNT:
+        state['save_message'] = 'Ô lưu không hợp lệ.'
+        return False
+
+    data = {
+        key: state[key]
+        for key in SAVE_STATE_KEYS
+        if key in state
+    }
+    data['scene'] = state['save_return_scene']
+    save_path = SAVE_SLOT_FILES[slot_index]
+    temporary_path = save_path + '.tmp'
+    try:
+        os.makedirs(SAVE_SLOTS_DIR, exist_ok=True)
+        with open(temporary_path, 'w', encoding='utf-8') as save_file:
+            json.dump(data, save_file, ensure_ascii=False, indent=2)
+        os.replace(temporary_path, save_path)
+    except (OSError, TypeError, ValueError):
+        logger.exception('Could not save game to slot %d', slot_index + 1)
+        state['save_message'] = 'Không thể lưu game vào ô {}.'.format(slot_index + 1)
+        return False
+
+    state['save_slots'] = scan_save_slots()
+    state['save_message'] = 'Đã lưu game vào ô {}.'.format(slot_index + 1)
+    state['scene'] = 'save_slots'
+    return True
+
+
+def cancel_save_confirmation():
+    state['scene'] = 'save_slots'
+    state['save_message'] = ''
+
+
+def confirm_save_selection():
+    if state['save_confirm_selection'] == 0:
+        save_game(state['save_slot_selected'])
+    else:
+        cancel_save_confirmation()
 
 def finish_day(day):
     if day==1: day2()
@@ -1158,7 +1328,7 @@ def draw_hires_exploration():
     instruction_rect = native_rect(pygame.Rect(5, 5, 470, 25), scale_x, scale_y)
     pygame.draw.rect(screen, (13, 19, 31), instruction_rect)
     draw_native_text(
-        'KHU VĂN PHÒNG  |  WASD / PHÍM MŨI TÊN: DI CHUYỂN   E: TƯƠNG TÁC   TAB: TRỞ LẠI',
+        'KHU VĂN PHÒNG  |  WASD / PHÍM MŨI TÊN: DI CHUYỂN   E: TƯƠNG TÁC   TAB: TRỞ LẠI   F5: LƯU',
         12, 13, 5.2, WHITE, scale_x, scale_y, font_scale,
     )
 
@@ -1228,6 +1398,126 @@ def draw_hires_stats_screen():
     draw_native_text(
         'ENTER: continue',
         55, 205, 5.5, MUTED, scale_x, scale_y, font_scale,
+    )
+
+
+def save_slot_rects():
+    return [
+        pygame.Rect(32, 51 + slot_index * 29, 416, 26)
+        for slot_index in range(SAVE_SLOT_COUNT)
+    ]
+
+
+def save_confirmation_controls():
+    return {
+        'accept': pygame.Rect(105, 157, 120, 29),
+        'cancel': pygame.Rect(255, 157, 120, 29),
+    }
+
+
+def draw_hires_save_slots():
+    scale_x = SCREEN_W / W
+    scale_y = SCREEN_H / H
+    font_scale = min(scale_x, scale_y)
+    panel_logical = pygame.Rect(16, 10, 448, 250)
+    panel = native_rect(panel_logical, scale_x, scale_y)
+    pygame.draw.rect(screen, (13, 19, 31), panel)
+    pygame.draw.rect(screen, BORDER, panel, max(2, round(1.5 * font_scale)))
+
+    title = 'CHỌN Ô LƯU GAME' if state['save_mode'] == 'save' else 'CHỌN GAME ĐỂ TIẾP TỤC'
+    draw_native_text(
+        title, 32, 18, 9.5, WHITE, scale_x, scale_y, font_scale, bold=True,
+    )
+    draw_native_text(
+        'Chọn một ô bằng phím mũi tên hoặc chuột.',
+        32, 36, 5.2, MUTED, scale_x, scale_y, font_scale,
+    )
+
+    for slot_index, logical_rect in enumerate(save_slot_rects()):
+        rect = native_rect(logical_rect, scale_x, scale_y)
+        selected = slot_index == state['save_slot_selected']
+        slot = state['save_slots'][slot_index]
+        pygame.draw.rect(
+            screen,
+            (45, 61, 87) if selected else (27, 39, 58),
+            rect,
+            border_radius=max(3, round(3 * font_scale)),
+        )
+        pygame.draw.rect(
+            screen,
+            GOLD if selected else BORDER,
+            rect,
+            max(1, round(font_scale)),
+            border_radius=max(3, round(3 * font_scale)),
+        )
+        if slot['status'] == 'occupied':
+            label = 'Ô lưu {} - Đã lưu - Ngày {}'.format(
+                slot_index + 1,
+                slot['data'].get('day', '?'),
+            )
+        elif slot['status'] == 'error':
+            label = 'Ô lưu {} - Không đọc được dữ liệu'.format(slot_index + 1)
+        else:
+            label = 'Ô lưu {} - Trống'.format(slot_index + 1)
+        draw_native_text(
+            label, 39, logical_rect.y + 5, 5.8, WHITE,
+            scale_x, scale_y, font_scale,
+        )
+
+    if state['save_message']:
+        draw_native_text(
+            state['save_message'], 32, 226, 4.8, GOLD,
+            scale_x, scale_y, font_scale,
+        )
+    draw_native_text(
+        'UP/DOWN: chọn   •   ENTER: xác nhận   •   ESC: quay lại',
+        32, 242, 4.8, MUTED, scale_x, scale_y, font_scale,
+    )
+
+
+def draw_hires_save_confirmation():
+    scale_x = SCREEN_W / W
+    scale_y = SCREEN_H / H
+    font_scale = min(scale_x, scale_y)
+    panel_logical = pygame.Rect(28, 35, 424, 200)
+    panel = native_rect(panel_logical, scale_x, scale_y)
+    pygame.draw.rect(screen, (13, 19, 31), panel)
+    pygame.draw.rect(screen, BORDER, panel, max(2, round(1.5 * font_scale)))
+
+    overwrite = state['save_confirm_overwrite']
+    title = 'GHI ĐÈ Ô LƯU?' if overwrite else 'XÁC NHẬN LƯU GAME'
+    prompt = (
+        'Ô này đã có dữ liệu. Bạn có muốn ghi đè không?'
+        if overwrite else 'Bạn muốn lưu game?'
+    )
+    draw_native_text(
+        title, 48, 48, 9, WHITE, scale_x, scale_y, font_scale, bold=True,
+    )
+    draw_native_wrapped_text(
+        prompt, 48, 86, 384, 7, WHITE, scale_x, scale_y, font_scale,
+    )
+
+    controls = save_confirmation_controls()
+    for selection, (key, label) in enumerate((('accept', 'Đồng ý'), ('cancel', 'Hủy'))):
+        logical_rect = controls[key]
+        draw_native_button(logical_rect, label, scale_x, scale_y, font_scale)
+        if selection == state['save_confirm_selection']:
+            pygame.draw.rect(
+                screen,
+                GOLD,
+                native_rect(logical_rect, scale_x, scale_y),
+                max(2, round(font_scale)),
+                border_radius=max(4, round(5 * font_scale)),
+            )
+
+    if state['save_message']:
+        draw_native_text(
+            state['save_message'], 48, 198, 4.8, GOLD,
+            scale_x, scale_y, font_scale,
+        )
+    draw_native_text(
+        'UP/DOWN: chọn   •   ENTER: xác nhận   •   ESC: hủy',
+        48, 220, 4.8, MUTED, scale_x, scale_y, font_scale,
     )
 
 
@@ -1535,7 +1825,7 @@ def draw_hires_dialogue():
             )
 
         draw_native_text(
-            'UP/DOWN: chọn   •   ENTER: xác nhận   •   ESC: menu',
+            'UP/DOWN: chọn   •   ENTER: xác nhận   •   F5: lưu   •   ESC: menu',
             16, panel_logical.bottom - 13, 5.2, MUTED,
             scale_x, scale_y, font_scale,
         )
@@ -1571,7 +1861,7 @@ while True:
                 elif event.key in CONFIRM_KEYS:
                     sel=state['menu_selection']
                     if sel==0: start_new()
-                    elif sel==1: continue_story()
+                    elif sel==1: open_save_slots('load', 'menu')
                     elif sel==2: state['scene']='settings'
                     else: pygame.quit(); sys.exit()
             elif state['scene']=='settings':
@@ -1586,12 +1876,14 @@ while True:
             elif state['scene']=='story':
                 if event.key in CONFIRM_KEYS: advance()
                 elif event.key==pygame.K_ESCAPE: state['scene']='menu'
-                elif event.key==pygame.K_F5: save_game()
+                elif event.key==pygame.K_F5: open_save_slots('save')
                 elif event.key==pygame.K_f: start_exploration()
             elif state['scene']=='explore':
                 if event.key in (pygame.K_TAB, pygame.K_ESCAPE):
                     state['scene'] = 'story'
                     state['npc_message'] = ''
+                elif event.key == pygame.K_F5:
+                    open_save_slots('save')
                 elif event.key == pygame.K_e:
                     if state.get('npc_message'):
                         state['npc_message'] = ''
@@ -1599,12 +1891,30 @@ while True:
                         name = state['nearby_npc']
                         state['npc_message'] = f"{name}: {NPC_DIALOGUES.get(name, 'Xin chào Minh!')}"
             elif state['scene']=='choice':
-                if event.key in (pygame.K_UP,pygame.K_w): state['choice_cursor']=(state['choice_cursor']-1)%len(state['options'])
+                if event.key == pygame.K_F5: open_save_slots('save')
+                elif event.key in (pygame.K_UP,pygame.K_w): state['choice_cursor']=(state['choice_cursor']-1)%len(state['options'])
                 elif event.key in (pygame.K_DOWN,pygame.K_s): state['choice_cursor']=(state['choice_cursor']+1)%len(state['options'])
                 elif event.key in CONFIRM_KEYS: select_choice(state['choice_cursor'])
                 elif event.key==pygame.K_ESCAPE: state['scene']='menu'
             elif state['scene']=='ending':
                 if event.key in CONFIRM_KEYS + (pygame.K_ESCAPE,): state['scene']='menu'
+            elif state['scene']=='save_slots':
+                if event.key in (pygame.K_UP, pygame.K_w):
+                    state['save_slot_selected'] = (state['save_slot_selected'] - 1) % SAVE_SLOT_COUNT
+                elif event.key in (pygame.K_DOWN, pygame.K_s):
+                    state['save_slot_selected'] = (state['save_slot_selected'] + 1) % SAVE_SLOT_COUNT
+                elif event.key in CONFIRM_KEYS:
+                    activate_save_slot(state['save_slot_selected'])
+                elif event.key == pygame.K_ESCAPE:
+                    state['scene'] = state['save_return_scene']
+                    state['save_message'] = ''
+            elif state['scene']=='save_confirm':
+                if event.key in (pygame.K_UP, pygame.K_DOWN, pygame.K_w, pygame.K_s):
+                    state['save_confirm_selection'] = 1 - state['save_confirm_selection']
+                elif event.key in CONFIRM_KEYS:
+                    confirm_save_selection()
+                elif event.key == pygame.K_ESCAPE:
+                    cancel_save_confirmation()
         if event.type==pygame.TEXTINPUT and state['scene']=='login':
             if auth_active_field == 'username' and len(auth_username) < 24:
                 auth_username += event.text[:24 - len(auth_username)]
@@ -1640,9 +1950,30 @@ while True:
                     if rect.collidepoint(mouse):
                         state['menu_selection']=i
                         if i==0: start_new()
-                        elif i==1: continue_story()
+                        elif i==1: open_save_slots('load', 'menu')
                         elif i==2: state['scene']='settings'
                         else: pygame.quit(); sys.exit()
+            elif state['scene']=='save_slots':
+                logical_pos = (
+                    event.pos[0] * W / SCREEN_W,
+                    event.pos[1] * H / SCREEN_H,
+                )
+                for i, rect in enumerate(save_slot_rects()):
+                    if rect.collidepoint(logical_pos):
+                        activate_save_slot(i)
+                        break
+            elif state['scene']=='save_confirm':
+                logical_pos = (
+                    event.pos[0] * W / SCREEN_W,
+                    event.pos[1] * H / SCREEN_H,
+                )
+                controls = save_confirmation_controls()
+                if controls['accept'].collidepoint(logical_pos):
+                    state['save_confirm_selection'] = 0
+                    confirm_save_selection()
+                elif controls['cancel'].collidepoint(logical_pos):
+                    state['save_confirm_selection'] = 1
+                    confirm_save_selection()
             elif state['scene']=='choice':
                 for i in range(len(state['options'])):
                     if pygame.Rect(18,218+i*14,444,12).collidepoint(mouse): select_choice(i)
@@ -1685,10 +2016,16 @@ while True:
         draw_exploration()
     elif state['scene']=='choice': draw_choice()
     elif state['scene']=='ending': draw_stats_screen()
+    elif state['scene'] in ('save_slots', 'save_confirm'):
+        draw_office_background(canvas, state.get('room', 'office'))
     pygame.transform.scale(canvas,(SCREEN_W,SCREEN_H),screen)  # crisp nearest-neighbor pixel-art scaling
     draw_hires_dialogue()
     if state['scene']=='explore':
         draw_hires_exploration()
     elif state['scene']=='ending':
         draw_hires_stats_screen()
+    elif state['scene']=='save_slots':
+        draw_hires_save_slots()
+    elif state['scene']=='save_confirm':
+        draw_hires_save_confirmation()
     pygame.display.flip(); clock.tick(60)
