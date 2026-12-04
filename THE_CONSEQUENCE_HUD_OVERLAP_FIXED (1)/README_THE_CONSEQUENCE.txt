@@ -1,10 +1,12 @@
 THE CONSEQUENCE - BẢN SỬA FONT VÀ HIỂN THỊ CHỮ
 
-1. Giải nén toàn bộ ZIP, không chạy file Python trực tiếp bên trong ZIP.
+1. Giải nén toàn bộ ZIP, không chạy file bên trong ZIP.
 2. Giữ nguyên thư mục the_consequence_assets cạnh file the_consequence.py.
-3. Cài Pygame:
-   python -m pip install --upgrade pygame
-4. Chạy:
+3. Trên Windows, chạy Chay game.bat ở thư mục gốc. Launcher sẽ tìm Python có sẵn trên máy.
+4. Nếu máy chưa có Python, cài Python 3 từ python.org và chọn "Add Python to PATH".
+5. Nếu launcher báo thiếu Pygame, mở Command Prompt và chạy:
+   py -m pip install pygame
+6. Có thể chạy trực tiếp bằng lệnh:
    python the_consequence.py
 
 SỬA LỖI CHỮ:
