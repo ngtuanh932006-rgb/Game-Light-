@@ -76,10 +76,6 @@ def load_game_font(size, bold=False):
             last_error = exc
     raise RuntimeError('Không thể tải font Unicode. Hãy giải nén đầy đủ thư mục the_consequence_assets/fonts.') from last_error
 
-FONT = load_game_font(14)
-SMALL = load_game_font(11)
-TITLE = load_game_font(28, bold=True)
-
 NAVY=(15,22,37); PANEL=(25,36,56); PANEL2=(34,48,72); BORDER=(91,119,151)
 WHITE=(231,237,246); MUTED=(170,184,202); GOLD=(212,184,116)
 
@@ -914,21 +910,6 @@ def text_wrap(txt, font, maxw):
             lines.append(current)
     return lines
 
-def draw_text(surface, text, x,y, font=FONT, color=WHITE, maxw=None, line_gap=2):
-    if maxw is None: maxw=W-x
-    for line in text_wrap(text,font,maxw):
-        surface.blit(font.render(line,True,color),(x,y)); y+=font.get_linesize()+line_gap
-    return y
-
-def button(surface, rect, label, hover=False):
-    # Accept either a tuple of coordinates or a pygame.Rect
-    rect = pygame.Rect(rect)
-    color=(49,66,94) if hover else (35,49,73)
-    pygame.draw.rect(surface,color,rect,border_radius=5)
-    pygame.draw.rect(surface,BORDER,rect,1,border_radius=5)
-    txt=FONT.render(label,True,WHITE)
-    surface.blit(txt,txt.get_rect(center=rect.center))
-
 def draw_menu():
     # Render menu directly at window resolution, not on the low-resolution canvas,
     # so the user's original background image and menu text stay sharp.
@@ -995,17 +976,10 @@ def start_exploration():
 
 def draw_exploration():
     draw_office_background(canvas, state.get('room', 'office'))
-    # NPCs are placed around the room; nameplates make them easy to find.
     px, py = state['player_pos']
     for name, (nx, ny) in NPC_POSITIONS.items():
         draw_character(canvas, name, nx, ny)
-        tag = SMALL.render(name, True, WHITE)
-        pygame.draw.rect(canvas, (13, 19, 31), (nx-5, ny-13, tag.get_width()+10, 11))
-        canvas.blit(tag, (nx, ny-12))
     draw_character(canvas, 'Minh', int(px), int(py))
-    pygame.draw.rect(canvas, (13, 19, 31), (5, 5, 470, 25))
-    canvas.blit(SMALL.render('KHU VĂN PHÒNG  |  WASD / PHÍM MŨI TÊN: DI CHUYỂN   E: TƯƠNG TÁC   TAB: TRỞ LẠI', True, WHITE), (12, 13))
-    # Highlight the closest NPC within interaction range.
     nearest = None
     best = 10**9
     for name, (nx, ny) in NPC_POSITIONS.items():
@@ -1013,15 +987,6 @@ def draw_exploration():
         if d < best:
             nearest, best = name, d
     state['nearby_npc'] = nearest if best < 58 else None
-    if state['nearby_npc']:
-        hint = SMALL.render(f"E - Nói chuyện với {state['nearby_npc']}", True, GOLD)
-        pygame.draw.rect(canvas, (13, 19, 31), (140, 238, 200, 20), border_radius=4)
-        canvas.blit(hint, hint.get_rect(center=(240, 248)))
-    if state.get('npc_message'):
-        pygame.draw.rect(canvas, (13, 19, 31), (18, 194, 444, 65))
-        pygame.draw.rect(canvas, BORDER, (18, 194, 444, 65), 1)
-        draw_text(canvas, state['npc_message'], 28, 205, FONT, WHITE, 424)
-        canvas.blit(SMALL.render('Nhấn E hoặc ESC để đóng', True, MUTED), (28, 244))
 
 def move_player(keys, dt):
     if state.get('npc_message'):
@@ -1185,6 +1150,87 @@ def draw_native_button(rect, label, scale_x, scale_y, font_scale):
     screen.blit(text_image, text_image.get_rect(center=rect.center))
 
 
+def draw_hires_exploration():
+    scale_x = SCREEN_W / W
+    scale_y = SCREEN_H / H
+    font_scale = min(scale_x, scale_y)
+
+    instruction_rect = native_rect(pygame.Rect(5, 5, 470, 25), scale_x, scale_y)
+    pygame.draw.rect(screen, (13, 19, 31), instruction_rect)
+    draw_native_text(
+        'KHU VĂN PHÒNG  |  WASD / PHÍM MŨI TÊN: DI CHUYỂN   E: TƯƠNG TÁC   TAB: TRỞ LẠI',
+        12, 13, 5.2, WHITE, scale_x, scale_y, font_scale,
+    )
+
+    tag_font = load_game_font(max(8, round(5 * font_scale)))
+    tag_padding = max(2, round(2 * font_scale))
+    for name, (nx, ny) in NPC_POSITIONS.items():
+        tag = tag_font.render(normalize_text(name), True, WHITE)
+        tag_rect = pygame.Rect(
+            round(nx * scale_x),
+            round((ny - 13) * scale_y),
+            tag.get_width() + tag_padding * 2,
+            tag.get_height() + tag_padding * 2,
+        )
+        pygame.draw.rect(screen, (13, 19, 31), tag_rect)
+        screen.blit(tag, (tag_rect.x + tag_padding, tag_rect.y + tag_padding))
+
+    if state.get('nearby_npc'):
+        hint_font = load_game_font(max(8, round(5.2 * font_scale)))
+        hint = hint_font.render(
+            'E - Nói chuyện với {}'.format(normalize_text(state['nearby_npc'])),
+            True,
+            GOLD,
+        )
+        hint_rect = hint.get_rect(
+            center=(round(240 * scale_x), round(248 * scale_y))
+        )
+        hint_rect.inflate_ip(round(8 * font_scale), round(4 * font_scale))
+        pygame.draw.rect(screen, (13, 19, 31), hint_rect, border_radius=max(2, round(4 * font_scale)))
+        screen.blit(hint, hint.get_rect(center=hint_rect.center))
+
+    if state.get('npc_message'):
+        message_rect = native_rect(pygame.Rect(18, 194, 444, 65), scale_x, scale_y)
+        pygame.draw.rect(screen, (13, 19, 31), message_rect)
+        pygame.draw.rect(screen, BORDER, message_rect, max(1, round(font_scale)))
+        draw_native_wrapped_text(
+            normalize_text(state['npc_message']),
+            28, 205, 424, 5.8, WHITE, scale_x, scale_y, font_scale,
+        )
+        draw_native_text(
+            'Nhấn E hoặc ESC để đóng',
+            28, 244, 5.2, MUTED, scale_x, scale_y, font_scale,
+        )
+
+
+def draw_hires_stats_screen():
+    scale_x = SCREEN_W / W
+    scale_y = SCREEN_H / H
+    font_scale = min(scale_x, scale_y)
+    panel_logical = pygame.Rect(30, 30, 420, 210)
+    panel = native_rect(panel_logical, scale_x, scale_y)
+    pygame.draw.rect(screen, (13, 19, 31), panel)
+    pygame.draw.rect(screen, BORDER, panel, max(2, round(2 * font_scale)))
+
+    draw_native_text(
+        'WEEKLY EVALUATION',
+        50, 48, 10, WHITE, scale_x, scale_y, font_scale, bold=True,
+    )
+    draw_native_text(
+        normalize_text(state.get('ending_name', 'ENDING')),
+        50, 68, 9, GOLD, scale_x, scale_y, font_scale,
+    )
+    for index, (key, value) in enumerate(state['stats'].items()):
+        draw_native_text(
+            '{}: {}'.format(key, value),
+            55, 95 + index * 22, 9, WHITE, scale_x, scale_y, font_scale,
+        )
+    draw_native_text(
+        'ENTER: continue',
+        55, 205, 5.5, MUTED, scale_x, scale_y, font_scale,
+    )
+
+
 def draw_authentication():
     scale_x, scale_y, font_scale = prepare_native_page()
     panel = pygame.Rect(35, 15, 410, 240)
@@ -1329,13 +1375,7 @@ def draw_settings():
 
 def draw_stats_screen():
     draw_office_background(canvas)
-    pygame.draw.rect(canvas,(13,19,31),(30,30,420,210)); pygame.draw.rect(canvas,BORDER,(30,30,420,210),2)
-    canvas.blit(FONT.render('WEEKLY EVALUATION',True,WHITE),(50,48))
-    canvas.blit(FONT.render(state.get('ending_name','ENDING'),True,GOLD),(50,68))
-    y=95
-    for key,val in state['stats'].items():
-        canvas.blit(FONT.render(f'{key}: {val}',True,WHITE),(55,y)); y+=22
-    canvas.blit(SMALL.render('ENTER: continue',True,MUTED),(55,205))
+    # Evaluation text and panel are rendered at native resolution below.
 
 
 def draw_hires_dialogue():
@@ -1647,4 +1687,8 @@ while True:
     elif state['scene']=='ending': draw_stats_screen()
     pygame.transform.scale(canvas,(SCREEN_W,SCREEN_H),screen)  # crisp nearest-neighbor pixel-art scaling
     draw_hires_dialogue()
+    if state['scene']=='explore':
+        draw_hires_exploration()
+    elif state['scene']=='ending':
+        draw_hires_stats_screen()
     pygame.display.flip(); clock.tick(60)
