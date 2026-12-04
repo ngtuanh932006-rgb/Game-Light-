@@ -19,3 +19,8 @@ LƯU Ý:
 - Nếu vẫn thấy chữ lỗi, hãy gửi ảnh chụp màn hình và tên màn hình/đoạn hội thoại.
 
 HUD FIX: Story and choice HUD text is now rendered only once at native resolution. This removes doubled company title, duplicated stat counters, and overlapping keyboard hints.
+
+CÀI ĐẶT:
+- Mở SETTINGS trong menu chính để đổi tỷ lệ cửa sổ (2x, 3x, 4x), chế độ cửa sổ/toàn màn hình và tốc độ chữ.
+- Có thể dùng chuột hoặc phím trái/phải để đổi tỷ lệ, lên/xuống để đổi tốc độ chữ, F để bật/tắt toàn màn hình; ESC để quay lại.
+- Tùy chọn được lưu riêng theo người chơi tại %APPDATA%\TheConsequence\settings.json trên Windows.

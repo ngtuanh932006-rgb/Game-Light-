@@ -1,4 +1,4 @@
-import pygame, random, json, os, sys, io, base64, unicodedata
+import pygame, random, json, os, sys, io, base64, unicodedata, logging
 
 # THE CONSEQUENCE - pixel-art visual novel prototype
 # Requires: pip install pygame
@@ -80,7 +80,78 @@ WHITE=(231,237,246); MUTED=(170,184,202); GOLD=(212,184,116)
 
 # ---------------------- SAVE / GAME STATE ----------------------
 SAVE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'the_consequence_save.json')
-state = {'scene':'menu', 'day':1, 'line':0, 'stats':{'Empathy':0,'Professionalism':0,'Trust':0,'Outcome':0}, 'history':[], 'choice_taken':{}, 'menu_selection':0, 'settings':{'text_speed':1}}
+SETTINGS_DIR = os.path.join(
+    os.environ.get('APPDATA') or os.path.expanduser('~'),
+    'TheConsequence',
+)
+SETTINGS_FILE = os.path.join(SETTINGS_DIR, 'settings.json')
+WINDOW_SCALES = (2, 3, 4)
+TEXT_SPEEDS = ('Slow', 'Normal', 'Fast')
+TEXT_SPEED_CPS = {'Slow': 18, 'Normal': 36, 'Fast': 72}
+logger = logging.getLogger(__name__)
+
+
+def load_game_settings():
+    settings = {'scale': 3, 'fullscreen': False, 'text_speed': 'Normal'}
+    try:
+        with open(SETTINGS_FILE, 'r', encoding='utf-8') as settings_file:
+            saved = json.load(settings_file)
+    except FileNotFoundError:
+        return settings
+    except (OSError, json.JSONDecodeError) as error:
+        logger.warning('Could not load game settings: %s', error)
+        return settings
+
+    if not isinstance(saved, dict):
+        return settings
+    if saved.get('scale') in WINDOW_SCALES:
+        settings['scale'] = saved['scale']
+    if isinstance(saved.get('fullscreen'), bool):
+        settings['fullscreen'] = saved['fullscreen']
+    if saved.get('text_speed') in TEXT_SPEEDS:
+        settings['text_speed'] = saved['text_speed']
+    return settings
+
+
+def save_game_settings():
+    try:
+        os.makedirs(SETTINGS_DIR, exist_ok=True)
+        temporary_file = SETTINGS_FILE + '.tmp'
+        with open(temporary_file, 'w', encoding='utf-8') as settings_file:
+            json.dump(state['settings'], settings_file, indent=2)
+        os.replace(temporary_file, SETTINGS_FILE)
+        return True
+    except OSError:
+        logger.exception('Could not save game settings to %s', SETTINGS_FILE)
+        return False
+
+
+state = {
+    'scene': 'menu',
+    'day': 1,
+    'line': 0,
+    'stats': {'Empathy': 0, 'Professionalism': 0, 'Trust': 0, 'Outcome': 0},
+    'history': [],
+    'choice_taken': {},
+    'menu_selection': 0,
+    'settings': load_game_settings(),
+}
+settings_message = ''
+dialogue_started_at = pygame.time.get_ticks()
+
+
+def apply_display_settings():
+    global SCALE, SCREEN_W, SCREEN_H, screen
+    SCALE = state['settings']['scale']
+    if state['settings']['fullscreen']:
+        screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
+        SCREEN_W, SCREEN_H = screen.get_size()
+    else:
+        SCREEN_W, SCREEN_H = W * SCALE, H * SCALE
+        screen = pygame.display.set_mode((SCREEN_W, SCREEN_H))
+
+
+apply_display_settings()
 
 # ---------------------- PIXEL BACKGROUNDS ----------------------
 def draw_city_background(surface):
@@ -298,11 +369,14 @@ def draw_character(surface, name, x, y, mood='normal'):
 
 # ---------------------- STORY CONTENT ----------------------
 def add_lines(lines, day, room='office'):
+    global dialogue_started_at
     state['day'] = day
     state['room'] = room
     state['scene'] = 'story'
     state['lines'] = lines
     state['line'] = 0
+    state['dialogue_reveal_all'] = False
+    dialogue_started_at = pygame.time.get_ticks()
     state.pop('pending_choice', None)
 
 
@@ -667,6 +741,7 @@ def start_new():
     state['stats']={'Empathy':0,'Professionalism':0,'Trust':0,'Outcome':0}; state['history']=[]; state['choice_taken']={}; state.pop('fired_overload',None); day1()
 
 def continue_story():
+    global dialogue_started_at
     try:
         with open(SAVE_FILE,'r',encoding='utf8') as f: saved=json.load(f)
         for k in ['day','stats','history','choice_taken','scene','lines','line','pending_choice','fired_overload','ending_key','ending_name','prompt','options','choice_cursor']:
@@ -675,6 +750,8 @@ def continue_story():
             state['scene']='story'
         elif state.get('scene') == 'explore':
             state['scene']='story'
+        state['dialogue_reveal_all'] = False
+        dialogue_started_at = pygame.time.get_ticks()
     except Exception: start_new()
 
 def save_game():
@@ -689,8 +766,18 @@ def finish_day(day):
     else: state['scene']='ending'
 
 def advance():
+    global dialogue_started_at
     if state['scene']!='story': return
+    line = state['lines'][state['line']] if state.get('lines') else {'text': ''}
+    if not state.get('dialogue_reveal_all'):
+        elapsed = (pygame.time.get_ticks() - dialogue_started_at) / 1000
+        characters = elapsed * TEXT_SPEED_CPS[state['settings']['text_speed']]
+        if characters < len(normalize_text(line.get('text', ''))):
+            state['dialogue_reveal_all'] = True
+            return
+    state['dialogue_reveal_all'] = False
     state['line']+=1
+    dialogue_started_at = pygame.time.get_ticks()
     if state['line']>=len(state.get('lines',[])):
         pending = state.pop('pending_choice', None)
         if pending:
@@ -882,12 +969,60 @@ def draw_choice():
         canvas.blit(SMALL.render(('▶ ' if i==state['choice_cursor'] else '  ')+label,True,WHITE),(22,220+i*14))
     # Choice HUD/help is drawn at native resolution in draw_hires_dialogue().
 
+def settings_controls():
+    return {
+        'scale_down': pygame.Rect(262, 73, 32, 28),
+        'scale_up': pygame.Rect(374, 73, 32, 28),
+        'speed_down': pygame.Rect(262, 113, 32, 28),
+        'speed_up': pygame.Rect(374, 113, 32, 28),
+        'fullscreen': pygame.Rect(268, 153, 150, 28),
+        'back': pygame.Rect(165, 211, 150, 26),
+    }
+
+
+def save_settings_and_apply():
+    global settings_message
+    apply_display_settings()
+    settings_message = '' if save_game_settings() else 'Could not save settings.'
+
+
+def cycle_setting(key, options, direction):
+    current = options.index(state['settings'][key])
+    state['settings'][key] = options[(current + direction) % len(options)]
+    save_settings_and_apply()
+
+
 def draw_settings():
     draw_city_background(canvas)
-    pygame.draw.rect(canvas,(12,20,32),(65,55,350,160)); pygame.draw.rect(canvas,BORDER,(65,55,350,160),2)
-    canvas.blit(TITLE.render('SETTINGS',True,WHITE),(105,72))
-    draw_text(canvas,'Prototype settings: window scale and text speed are fixed for now.',105,120,SMALL,MUTED,270)
-    draw_text(canvas,'Press ESC to return to main menu.',105,160,SMALL,WHITE,270)
+    panel = pygame.Rect(20, 25, 440, 220)
+    pygame.draw.rect(canvas, (12, 20, 32), panel)
+    pygame.draw.rect(canvas, BORDER, panel, 2)
+    canvas.blit(TITLE.render('SETTINGS', True, WHITE), (42, 38))
+
+    controls = settings_controls()
+    draw_text(canvas, 'Window scale', 42, 81, SMALL, WHITE, 190)
+    button(canvas, controls['scale_down'], '<')
+    button(canvas, controls['scale_up'], '>')
+    scale_text = FONT.render(
+        '{}x'.format(state['settings']['scale']), True, WHITE
+    )
+    canvas.blit(scale_text, scale_text.get_rect(center=(334, 87)))
+
+    draw_text(canvas, 'Text speed', 42, 121, SMALL, WHITE, 190)
+    button(canvas, controls['speed_down'], '<')
+    button(canvas, controls['speed_up'], '>')
+    speed_text = FONT.render(state['settings']['text_speed'], True, WHITE)
+    canvas.blit(speed_text, speed_text.get_rect(center=(334, 127)))
+
+    draw_text(canvas, 'Display mode', 42, 161, SMALL, WHITE, 190)
+    mode = 'Fullscreen' if state['settings']['fullscreen'] else 'Windowed'
+    button(canvas, controls['fullscreen'], mode)
+
+    if settings_message:
+        draw_text(canvas, settings_message, 75, 188, SMALL, (255, 190, 160), 330)
+    else:
+        draw_text(canvas, 'ESC: return to main menu', 42, 188, SMALL, MUTED, 390)
+    button(canvas, controls['back'], 'BACK')
 
 def draw_stats_screen():
     draw_office_background(canvas)
@@ -930,6 +1065,15 @@ def draw_hires_dialogue():
             body_font = load_game_font(body_size)
             wrapped = text_wrap(body, body_font, panel.width-72)
 
+        if state.get('dialogue_reveal_all'):
+            visible_characters = len(body)
+        else:
+            elapsed = (pygame.time.get_ticks() - dialogue_started_at) / 1000
+            visible_characters = min(
+                len(body),
+                int(elapsed * TEXT_SPEED_CPS[state['settings']['text_speed']]),
+            )
+        wrapped = text_wrap(body[:visible_characters], body_font, panel.width-72)
         y = panel.y+64
         line_step = body_font.get_linesize()+1
         for text_line in wrapped:
@@ -943,7 +1087,7 @@ def draw_hires_dialogue():
         stats = state['stats']
         stats_text = f"Empathy {stats['Empathy']}   Professionalism {stats['Professionalism']}   Trust {stats['Trust']}   Outcome {stats['Outcome']}"
         screen.blit(small_font.render(stats_text, True, (205,214,224)), (18, 37))
-        hint = small_font.render('SPACE / ENTER: tiếp tục     F: khám phá     ESC: menu     F5: lưu', True, MUTED)
+        hint = small_font.render('SPACE / ENTER: tiếp tục (nhấn lại để hiện hết)     F: khám phá     ESC: menu     F5: lưu', True, MUTED)
         screen.blit(hint, (18, int(177*scale)+6))
     else:
         prompt_font = load_game_font(26, bold=True)
@@ -988,6 +1132,13 @@ while True:
                     else: pygame.quit(); sys.exit()
             elif state['scene']=='settings':
                 if event.key==pygame.K_ESCAPE: state['scene']='menu'
+                elif event.key==pygame.K_LEFT: cycle_setting('scale', WINDOW_SCALES, -1)
+                elif event.key==pygame.K_RIGHT: cycle_setting('scale', WINDOW_SCALES, 1)
+                elif event.key==pygame.K_UP: cycle_setting('text_speed', TEXT_SPEEDS, 1)
+                elif event.key==pygame.K_DOWN: cycle_setting('text_speed', TEXT_SPEEDS, -1)
+                elif event.key==pygame.K_f:
+                    state['settings']['fullscreen'] = not state['settings']['fullscreen']
+                    save_settings_and_apply()
             elif state['scene']=='story':
                 if event.key in (pygame.K_SPACE,pygame.K_RETURN): advance()
                 elif event.key==pygame.K_ESCAPE: state['scene']='menu'
@@ -1022,6 +1173,25 @@ while True:
             elif state['scene']=='choice':
                 for i in range(len(state['options'])):
                     if pygame.Rect(18,218+i*14,444,12).collidepoint(mouse): select_choice(i)
+            elif state['scene']=='settings':
+                logical_pos = (
+                    event.pos[0] * W / SCREEN_W,
+                    event.pos[1] * H / SCREEN_H,
+                )
+                controls = settings_controls()
+                if controls['scale_down'].collidepoint(logical_pos):
+                    cycle_setting('scale', WINDOW_SCALES, -1)
+                elif controls['scale_up'].collidepoint(logical_pos):
+                    cycle_setting('scale', WINDOW_SCALES, 1)
+                elif controls['speed_down'].collidepoint(logical_pos):
+                    cycle_setting('text_speed', TEXT_SPEEDS, -1)
+                elif controls['speed_up'].collidepoint(logical_pos):
+                    cycle_setting('text_speed', TEXT_SPEEDS, 1)
+                elif controls['fullscreen'].collidepoint(logical_pos):
+                    state['settings']['fullscreen'] = not state['settings']['fullscreen']
+                    save_settings_and_apply()
+                elif controls['back'].collidepoint(logical_pos):
+                    state['scene'] = 'menu'
             elif state['scene']=='story': advance()
     if state['scene']=='menu':
         draw_menu()
