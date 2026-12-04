@@ -1,4 +1,5 @@
 import pygame, random, json, os, sys, io, base64, unicodedata, logging
+import hashlib, hmac, secrets
 
 # THE CONSEQUENCE - pixel-art visual novel prototype
 # Requires: pip install pygame
@@ -85,9 +86,11 @@ SETTINGS_DIR = os.path.join(
     'TheConsequence',
 )
 SETTINGS_FILE = os.path.join(SETTINGS_DIR, 'settings.json')
+ACCOUNTS_FILE = os.path.join(SETTINGS_DIR, 'accounts.json')
 WINDOW_SCALES = (2, 3, 4)
 TEXT_SPEEDS = ('Slow', 'Normal', 'Fast')
 TEXT_SPEED_CPS = {'Slow': 18, 'Normal': 36, 'Fast': 72}
+PASSWORD_HASH_ITERATIONS = 310000
 logger = logging.getLogger(__name__)
 
 
@@ -126,8 +129,77 @@ def save_game_settings():
         return False
 
 
+def valid_username(username):
+    return (
+        3 <= len(username) <= 24
+        and username.isascii()
+        and all(character.isalnum() or character == '_' for character in username)
+    )
+
+
+def load_accounts():
+    try:
+        with open(ACCOUNTS_FILE, 'r', encoding='utf-8') as accounts_file:
+            saved = json.load(accounts_file)
+    except FileNotFoundError:
+        return {}
+    except (OSError, UnicodeError, json.JSONDecodeError) as error:
+        logger.warning('Could not load local accounts: %s', error)
+        return None
+
+    if not isinstance(saved, dict) or not isinstance(saved.get('accounts'), dict):
+        logger.error('Local account file has an invalid format: %s', ACCOUNTS_FILE)
+        return None
+
+    accounts = {}
+    for username_key, record in saved['accounts'].items():
+        if not isinstance(username_key, str) or not isinstance(record, dict):
+            logger.error('Local account file contains an invalid entry.')
+            return None
+        username = record.get('username')
+        salt_hex = record.get('salt')
+        password_hash = record.get('password_hash')
+        iterations = record.get('iterations')
+        if (
+            not isinstance(username, str)
+            or not valid_username(username)
+            or username_key != username.lower()
+            or not isinstance(salt_hex, str)
+            or not isinstance(password_hash, str)
+            or not isinstance(iterations, int)
+            or isinstance(iterations, bool)
+            or not 100000 <= iterations <= 1000000
+        ):
+            logger.error('Local account file contains an invalid entry.')
+            return None
+        try:
+            salt = bytes.fromhex(salt_hex)
+            digest = bytes.fromhex(password_hash)
+        except ValueError:
+            logger.error('Local account file contains invalid password data.')
+            return None
+        if len(salt) != 16 or len(digest) != 32:
+            logger.error('Local account file contains invalid password data.')
+            return None
+        accounts[username_key] = record
+    return accounts
+
+
+def save_accounts():
+    try:
+        os.makedirs(SETTINGS_DIR, exist_ok=True)
+        temporary_file = ACCOUNTS_FILE + '.tmp'
+        with open(temporary_file, 'w', encoding='utf-8') as accounts_file:
+            json.dump({'accounts': local_accounts}, accounts_file, indent=2)
+        os.replace(temporary_file, ACCOUNTS_FILE)
+        return True
+    except OSError:
+        logger.exception('Could not save local accounts to %s', ACCOUNTS_FILE)
+        return False
+
+
 state = {
-    'scene': 'menu',
+    'scene': 'login',
     'day': 1,
     'line': 0,
     'stats': {'Empathy': 0, 'Professionalism': 0, 'Trust': 0, 'Outcome': 0},
@@ -136,8 +208,18 @@ state = {
     'menu_selection': 0,
     'settings': load_game_settings(),
 }
+local_accounts = load_accounts()
+auth_mode = 'login'
+auth_username = ''
+auth_password = ''
+auth_confirmation = ''
+auth_active_field = 'username'
+auth_message = ''
+if local_accounts is None:
+    auth_message = 'Không thể đọc dữ liệu tài khoản trên máy này.'
 settings_message = ''
 dialogue_started_at = pygame.time.get_ticks()
+pygame.key.start_text_input()
 
 
 def apply_display_settings():
@@ -969,6 +1051,136 @@ def draw_choice():
         canvas.blit(SMALL.render(('▶ ' if i==state['choice_cursor'] else '  ')+label,True,WHITE),(22,220+i*14))
     # Choice HUD/help is drawn at native resolution in draw_hires_dialogue().
 
+def authentication_controls():
+    return {
+        'username': pygame.Rect(88, 68, 304, 26),
+        'password': pygame.Rect(88, 111, 304, 26),
+        'confirmation': pygame.Rect(88, 154, 304, 26),
+        'submit': pygame.Rect(55, 199, 170, 27),
+        'switch': pygame.Rect(255, 199, 170, 27),
+        'quit': pygame.Rect(165, 230, 150, 18),
+    }
+
+
+def submit_authentication():
+    global auth_mode, auth_password, auth_confirmation, auth_active_field, auth_message
+
+    if local_accounts is None:
+        auth_message = 'Không thể đọc dữ liệu tài khoản trên máy này.'
+        return auth_message
+
+    username = auth_username.strip()
+    username_key = username.lower()
+    if not valid_username(username):
+        auth_message = 'Tài khoản: 3-24 ký tự a-z, 0-9 hoặc _.'
+        return auth_message
+
+    if auth_mode == 'register':
+        if not 8 <= len(auth_password) <= 128:
+            auth_message = 'Mật khẩu cần dài từ 8 đến 128 ký tự.'
+            return auth_message
+        if auth_password != auth_confirmation:
+            auth_message = 'Mật khẩu xác nhận không khớp.'
+            return auth_message
+        if username_key in local_accounts:
+            auth_message = 'Tên tài khoản đã được sử dụng.'
+            return auth_message
+
+        salt = secrets.token_bytes(16)
+        password_hash = hashlib.pbkdf2_hmac(
+            'sha256',
+            auth_password.encode('utf-8'),
+            salt,
+            PASSWORD_HASH_ITERATIONS,
+        )
+        local_accounts[username_key] = {
+            'username': username,
+            'salt': salt.hex(),
+            'password_hash': password_hash.hex(),
+            'iterations': PASSWORD_HASH_ITERATIONS,
+        }
+        if not save_accounts():
+            del local_accounts[username_key]
+            auth_message = 'Không thể lưu tài khoản.'
+            return auth_message
+
+        auth_mode = 'login'
+        auth_password = ''
+        auth_confirmation = ''
+        auth_active_field = 'password'
+        auth_message = 'Tạo tài khoản thành công. Hãy đăng nhập.'
+        return auth_message
+
+    record = local_accounts.get(username_key)
+    if record is None:
+        auth_message = 'Tên tài khoản hoặc mật khẩu không đúng.'
+        return auth_message
+    salt = bytes.fromhex(record['salt'])
+    expected_hash = record['password_hash']
+    actual_hash = hashlib.pbkdf2_hmac(
+        'sha256',
+        auth_password.encode('utf-8'),
+        salt,
+        record['iterations'],
+    ).hex()
+    if not hmac.compare_digest(actual_hash, expected_hash):
+        auth_message = 'Tên tài khoản hoặc mật khẩu không đúng.'
+        return auth_message
+
+    state['logged_in_user'] = record['username']
+    state['scene'] = 'menu'
+    auth_password = ''
+    auth_confirmation = ''
+    pygame.key.stop_text_input()
+    return ''
+
+
+def draw_authentication():
+    draw_city_background(canvas)
+    panel = pygame.Rect(35, 15, 410, 240)
+    pygame.draw.rect(canvas, (12, 20, 32), panel)
+    pygame.draw.rect(canvas, BORDER, panel, 2)
+
+    title = 'ĐĂNG NHẬP' if auth_mode == 'login' else 'TẠO TÀI KHOẢN'
+    title_surface = TITLE.render(title, True, WHITE)
+    canvas.blit(title_surface, title_surface.get_rect(center=(W // 2, 39)))
+
+    controls = authentication_controls()
+    labels = [
+        ('username', 'Tên tài khoản', 54),
+        ('password', 'Mật khẩu', 97),
+    ]
+    if auth_mode == 'register':
+        labels.append(('confirmation', 'Nhập lại mật khẩu', 140))
+
+    values = {
+        'username': auth_username,
+        'password': '*' * len(auth_password),
+        'confirmation': '*' * len(auth_confirmation),
+    }
+    for field, label, label_y in labels:
+        draw_text(canvas, label, 88, label_y, SMALL, WHITE, 304)
+        rect = controls[field]
+        active = auth_active_field == field
+        pygame.draw.rect(canvas, (7, 12, 22), rect)
+        pygame.draw.rect(canvas, GOLD if active else BORDER, rect, 1)
+        value = values[field]
+        if active and pygame.time.get_ticks() // 500 % 2 == 0:
+            value += '|'
+        while value and FONT.size(value)[0] > rect.width - 12:
+            value = value[1:]
+        text_surface = FONT.render(value, True, WHITE)
+        canvas.blit(text_surface, (rect.x + 6, rect.y + 5))
+
+    if auth_message:
+        draw_text(canvas, auth_message, 70, 183, SMALL, GOLD, 340)
+    else:
+        draw_text(canvas, 'TAB: chuyển ô • ENTER: xác nhận', 70, 183, SMALL, MUTED, 340)
+    button(canvas, controls['submit'], 'ĐĂNG NHẬP' if auth_mode == 'login' else 'TẠO TÀI KHOẢN')
+    button(canvas, controls['switch'], 'ĐĂNG KÝ' if auth_mode == 'login' else 'QUAY LẠI ĐĂNG NHẬP')
+    button(canvas, controls['quit'], 'THOÁT')
+
+
 def settings_controls():
     return {
         'scale_down': pygame.Rect(262, 73, 32, 28),
@@ -1121,7 +1333,26 @@ while True:
     for event in pygame.event.get():
         if event.type==pygame.QUIT: pygame.quit(); sys.exit()
         if event.type==pygame.KEYDOWN:
-            if state['scene']=='menu':
+            if state['scene']=='login':
+                if event.key==pygame.K_RETURN:
+                    auth_message = submit_authentication()
+                elif event.key==pygame.K_TAB:
+                    fields = ['username', 'password']
+                    if auth_mode == 'register':
+                        fields.append('confirmation')
+                    auth_active_field = fields[
+                        (fields.index(auth_active_field) + 1) % len(fields)
+                    ]
+                elif event.key==pygame.K_BACKSPACE:
+                    if auth_active_field == 'username':
+                        auth_username = auth_username[:-1]
+                    elif auth_active_field == 'password':
+                        auth_password = auth_password[:-1]
+                    else:
+                        auth_confirmation = auth_confirmation[:-1]
+                elif event.key==pygame.K_ESCAPE:
+                    pygame.quit(); sys.exit()
+            elif state['scene']=='menu':
                 if event.key in (pygame.K_UP,pygame.K_w): state['menu_selection']=(state['menu_selection']-1)%4
                 elif event.key in (pygame.K_DOWN,pygame.K_s): state['menu_selection']=(state['menu_selection']+1)%4
                 elif event.key in (pygame.K_RETURN,pygame.K_SPACE):
@@ -1161,8 +1392,37 @@ while True:
                 elif event.key==pygame.K_ESCAPE: state['scene']='menu'
             elif state['scene']=='ending':
                 if event.key in (pygame.K_RETURN,pygame.K_SPACE,pygame.K_ESCAPE): state['scene']='menu'
+        if event.type==pygame.TEXTINPUT and state['scene']=='login':
+            if auth_active_field == 'username' and len(auth_username) < 24:
+                auth_username += event.text[:24 - len(auth_username)]
+            elif auth_active_field == 'password' and len(auth_password) < 128:
+                auth_password += event.text[:128 - len(auth_password)]
+            elif auth_active_field == 'confirmation' and len(auth_confirmation) < 128:
+                auth_confirmation += event.text[:128 - len(auth_confirmation)]
         if event.type==pygame.MOUSEBUTTONDOWN and event.button==1:
-            if state['scene']=='menu':
+            if state['scene']=='login':
+                logical_pos = (
+                    event.pos[0] * W / SCREEN_W,
+                    event.pos[1] * H / SCREEN_H,
+                )
+                controls = authentication_controls()
+                for field in ('username', 'password', 'confirmation'):
+                    if controls[field].collidepoint(logical_pos):
+                        if field != 'confirmation' or auth_mode == 'register':
+                            auth_active_field = field
+                        break
+                else:
+                    if controls['submit'].collidepoint(logical_pos):
+                        auth_message = submit_authentication()
+                    elif controls['switch'].collidepoint(logical_pos):
+                        auth_mode = 'register' if auth_mode == 'login' else 'login'
+                        auth_password = ''
+                        auth_confirmation = ''
+                        auth_active_field = 'username'
+                        auth_message = ''
+                    elif controls['quit'].collidepoint(logical_pos):
+                        pygame.quit(); sys.exit()
+            elif state['scene']=='menu':
                 for i, rect in enumerate(draw_menu()):
                     if rect.collidepoint(mouse):
                         state['menu_selection']=i
@@ -1198,6 +1458,7 @@ while True:
         pygame.display.flip()
         clock.tick(60)
         continue
+    elif state['scene']=='login': draw_authentication()
     elif state['scene']=='story': draw_story()
     elif state['scene']=='explore':
         move_player(pygame.key.get_pressed(), 1/60)

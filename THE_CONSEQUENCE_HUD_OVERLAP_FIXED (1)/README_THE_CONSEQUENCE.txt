@@ -24,3 +24,9 @@ CÀI ĐẶT:
 - Mở SETTINGS trong menu chính để đổi tỷ lệ cửa sổ (2x, 3x, 4x), chế độ cửa sổ/toàn màn hình và tốc độ chữ.
 - Có thể dùng chuột hoặc phím trái/phải để đổi tỷ lệ, lên/xuống để đổi tốc độ chữ, F để bật/tắt toàn màn hình; ESC để quay lại.
 - Tùy chọn được lưu riêng theo người chơi tại %APPDATA%\TheConsequence\settings.json trên Windows.
+
+ĐĂNG NHẬP / ĐĂNG KÝ:
+- Khi mở game, đăng nhập hoặc tạo tài khoản mới trước khi vào menu chính.
+- Tên tài khoản gồm 3-24 ký tự ASCII (a-z, 0-9, dấu gạch dưới); mật khẩu từ 8-128 ký tự.
+- Dùng chuột hoặc phím TAB để chọn ô, ENTER để xác nhận; ESC hoặc nút THOÁT để thoát game.
+- Tài khoản được lưu cục bộ tại %APPDATA%\TheConsequence\accounts.json. Mật khẩu lưu dưới dạng PBKDF2 hash có salt; đây là đăng nhập cục bộ, không đồng bộ qua mạng.
