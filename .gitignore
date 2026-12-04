@@ -1,0 +1,9 @@
+# Thư mục Python
+.python312/
+
+# Python cache
+__pycache__/
+*.pyc
+
+# File môi trường (chứa mật khẩu, chuỗi kết nối DB)
+.env
