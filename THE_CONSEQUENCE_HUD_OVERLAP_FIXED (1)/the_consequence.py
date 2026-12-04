@@ -1573,7 +1573,7 @@ while True:
             elif state['scene']=='choice':
                 if event.key in (pygame.K_UP,pygame.K_w): state['choice_cursor']=(state['choice_cursor']-1)%len(state['options'])
                 elif event.key in (pygame.K_DOWN,pygame.K_s): state['choice_cursor']=(state['choice_cursor']+1)%len(state['options'])
-                elif event.key in (pygame.K_RETURN,pygame.K_SPACE): select_choice(state['choice_cursor'])
+                elif event.key in (pygame.K_RETURN,pygame.K_KP_ENTER,pygame.K_SPACE): select_choice(state['choice_cursor'])
                 elif event.key==pygame.K_ESCAPE: state['scene']='menu'
             elif state['scene']=='ending':
                 if event.key in (pygame.K_RETURN,pygame.K_SPACE,pygame.K_ESCAPE): state['scene']='menu'
